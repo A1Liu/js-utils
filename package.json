@@ -9,7 +9,8 @@
     "ts-check": "tsc && tsc -p tsconfig.test.json",
     "build": "tsc",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "release": "scripts/release.sh"
   },
   "publishConfig": {
     "access": "public"

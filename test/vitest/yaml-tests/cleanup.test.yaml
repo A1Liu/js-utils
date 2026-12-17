@@ -1,0 +1,9 @@
+tests:
+  - name: a throwing cleanup fails the test
+    fails: true
+    runner: ./cleanup.ts#throwingCleanup
+
+  - name: the other cleanups still ran
+    call: ./cleanup.ts#cleanupLog
+    verify:
+      - equal: [first]

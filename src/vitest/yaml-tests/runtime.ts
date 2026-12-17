@@ -1,5 +1,6 @@
 // What a compiled `*.test.yaml` module calls to register its tests.
 
+import { inspect } from "node:util";
 import { test, type TestContext } from "vitest";
 import type {
   CompiledFile,
@@ -18,7 +19,8 @@ export function defineYamlTests(
   modules: Modules,
 ): void {
   for (const spec of compiled.tests) {
-    const register = spec.mode === "run" ? test : test[spec.mode];
+    const register =
+      spec.mode === "run" ? test.sequential : test.sequential[spec.mode];
     register(spec.name, (context) => runTest(file, spec, modules, context));
   }
 }
@@ -39,18 +41,29 @@ async function runTest(
   };
   const restoreEnv = applyEnv(spec.env);
 
+  const errors: Array<unknown> = [];
   try {
     const outcome = await run(spec, modules, context);
     const verifyContext: VerifyContext = { ...context, outcome };
     for (const verifier of spec.verify) {
       await verify(verifier, modules, verifyContext);
     }
-  } finally {
+  } catch (error) {
+    errors.push(error);
+  }
+
+  for (const cleanup of cleanups.reverse()) {
     try {
-      for (const cleanup of cleanups.reverse()) await cleanup();
-    } finally {
-      restoreEnv();
+      await cleanup();
+    } catch (error) {
+      errors.push(error);
     }
+  }
+  restoreEnv();
+
+  if (errors.length === 1) throw errors[0];
+  if (errors.length > 1) {
+    throw new AggregateError(errors, `${spec.name}: ${errors.length} errors`);
   }
 }
 
@@ -111,7 +124,7 @@ function checkThrow(
 ): void {
   if (outcome.ok) {
     throw new Error(
-      `expected the run to throw, but it returned ${JSON.stringify(outcome.value)}`,
+      `expected the run to throw, but it returned ${inspect(outcome.value)}`,
     );
   }
   if (expected === true) return;

@@ -22,6 +22,7 @@
 import { extname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { compileYamlTests } from "./compile.js";
+import { toSource } from "./source.js";
 
 export { YamlTestsError } from "./compile.js";
 export type * from "./types.js";
@@ -39,6 +40,7 @@ const runtime = here
 /** Structurally a vite `Plugin`, so this module needs no vite types. */
 export interface YamlTestsPlugin {
   name: string;
+  enforce: "pre";
   transform(
     source: string,
     id: string,
@@ -50,11 +52,11 @@ export function yamlTests(options: YamlTestsOptions = {}): YamlTestsPlugin {
 
   return {
     name: "a1liu:yaml-tests",
+    enforce: "pre",
     transform(source, id) {
-      const file = id.split("?")[0];
-      if (!include.test(file)) return;
+      if (id.includes("?") || !include.test(id)) return;
 
-      const { tests, modules } = compileYamlTests(source, file);
+      const { tests, modules } = compileYamlTests(source, id);
       const imports = modules.map(
         (module, index) =>
           `import * as m${index} from ${JSON.stringify(module)};`,
@@ -67,7 +69,7 @@ export function yamlTests(options: YamlTestsOptions = {}): YamlTestsPlugin {
         code: [
           `import { defineYamlTests } from ${JSON.stringify(runtime)};`,
           ...imports,
-          `defineYamlTests(${JSON.stringify(file)}, ${JSON.stringify({ tests })}, { ${moduleMap} });`,
+          `defineYamlTests(${JSON.stringify(id)}, ${toSource({ tests })}, { ${moduleMap} });`,
         ].join("\n"),
         map: null,
       };

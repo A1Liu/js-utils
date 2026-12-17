@@ -36,3 +36,8 @@ tests:
     args: [1, 0]
     verify:
       - equal: 0
+
+  - name: keeps non-finite numbers
+    args: [.inf, 1]
+    verify:
+      - equal: .inf

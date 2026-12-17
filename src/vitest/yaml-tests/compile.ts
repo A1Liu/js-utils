@@ -32,11 +32,11 @@ export interface CompiledFile {
   modules: Array<string>;
 }
 
-const Ref = z
-  .string()
-  .regex(/^[^#]+(#[^#]+)?$/, "expected `path` or `path#export`");
+const Ref = z.string().min(1);
 
-const EnvValue = z.union([z.string(), z.number(), z.boolean(), z.null()]);
+const EnvValue = z
+  .string({ invalid_type_error: "env values are strings or null; quote it" })
+  .nullable();
 const Env = z.record(z.string(), EnvValue);
 
 const Invocation = {
@@ -55,7 +55,13 @@ const ExpectedThrowSchema = z.union([
 
 const VerifierSchema = z
   .record(z.string(), z.unknown())
-  .refine((entry) => Object.keys(entry).length > 0, "empty verifier")
+  .refine((entry) => {
+    const keys = Object.keys(entry);
+    return keys.length === 1 && ["equal", "match", "throws"].includes(keys[0])
+      ? true
+      : keys.includes("verifier") &&
+          keys.every((key) => key === "verifier" || key === "expected");
+  }, "a verifier is one of {equal}, {match}, {throws}, or {verifier, expected}")
   .pipe(
     z.union([
       z
@@ -125,9 +131,9 @@ export function compileYamlTests(source: string, file: string): CompiledFile {
 
   const modules = new Set<string>();
   const ref = (text: string): ModuleRef => {
-    const [module, name = "default"] = text.split("#");
-    modules.add(module);
-    return { module, export: name };
+    const parsed = parseRef(text);
+    modules.add(parsed.module);
+    return parsed;
   };
 
   const { tests, ...defaults } = parsed.data;
@@ -149,8 +155,8 @@ export function compileYamlTests(source: string, file: string): CompiledFile {
     const { runner, call, params, args } = inherits
       ? {
           ...defaults,
-          params: test.params ?? defaults.params,
-          args: test.args ?? defaults.args,
+          params: "params" in test ? test.params : defaults.params,
+          args: "args" in test ? test.args : defaults.args,
         }
       : test;
 
@@ -187,12 +193,7 @@ export function compileYamlTests(source: string, file: string): CompiledFile {
     return {
       name: test.name,
       mode: modes[0] ?? "run",
-      env: Object.fromEntries(
-        Object.entries({ ...defaults.env, ...test.env }).map(([key, value]) => [
-          key,
-          value === null ? null : String(value),
-        ]),
-      ),
+      env: { ...defaults.env, ...test.env },
       runner: compiledRunner,
       verify: test.verify.map(
         (entry): CompiledVerifier =>
@@ -208,4 +209,16 @@ export function compileYamlTests(source: string, file: string): CompiledFile {
   });
 
   return { tests: compiled, modules: [...modules] };
+}
+
+/**
+ * `path#export`, split at the last `#` when an identifier follows it, so
+ * `#subpath` imports and `#` in paths still work. The export defaults to
+ * `default`.
+ */
+export function parseRef(text: string): ModuleRef {
+  const match = /^(.+)#([A-Za-z_$][\w$]*)$/.exec(text);
+  return match
+    ? { module: match[1], export: match[2] }
+    : { module: text, export: "default" };
 }

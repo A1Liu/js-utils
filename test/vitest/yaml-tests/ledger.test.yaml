@@ -1,0 +1,25 @@
+runner: ./ledger.ts#runLedger
+tests:
+  - name: records deposits
+    params:
+      deposits: &deposits [5, 10]
+    verify:
+      - match: { balance: 15 }
+      - verifier: ./ledger.ts#ledgerRows
+        expected: [{ amount: 5 }, { amount: 10 }]
+      - verifier: ./ledger.ts
+        expected: 2
+
+  - name: verifiers still see state after an expected throw
+    params:
+      deposits: [3, -1]
+    verify:
+      - throws: "bad deposit: -1"
+      - verifier: ./ledger.ts#ledgerRows
+        expected: [{ amount: 3 }]
+
+  - name: anchors and merge keys work
+    params:
+      <<: { deposits: *deposits }
+    verify:
+      - equal: { balance: 15 }

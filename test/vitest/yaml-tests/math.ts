@@ -10,3 +10,7 @@ export async function divide(a: number, b: number): Promise<number> {
 export function readEnv(key: string): string | null {
   return process.env[key] ?? null;
 }
+
+export function writeEnv(key: string, value: string): void {
+  process.env[key] = value;
+}

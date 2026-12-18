@@ -1,12 +1,23 @@
 import { describe, expect, it } from "vitest";
-import { compileYamlTests, YamlTestsError } from "./compile.js";
-import { FactoryCall } from "./fixtures.js";
+import { deref, staticValue, type Expr, type ExprFactory } from "./expr.js";
+import { parseYamlTests, YamlTestsError, type ParsedTest } from "./parse.js";
+import { evaluate } from "./runtime.js";
 
-const compile = (source: string) => compileYamlTests(source, "x.test.yaml");
+const parse = (source: string) => parseYamlTests(source, "x.test.yaml");
+
+const argsOf = ({ runner }: ParsedTest): Array<Expr> => {
+  const args = runner.kind === "call" && deref(runner.args);
+  if (!args || args.kind !== "array") throw new Error("expected args");
+  return args.items;
+};
+
+const noFactories = () => {
+  throw new Error("unexpected factory");
+};
 
 describe("fixtures", () => {
   it("replaces references in args, params and expectations", () => {
-    const { tests } = compile(`
+    const { tests } = parse(`
 call: ./m.ts
 fixtures:
   user: { name: a }
@@ -23,16 +34,23 @@ tests:
     params: !fixture user
 `);
 
-    expect(tests[0].runner).toMatchObject({ args: [{ name: "a" }, 2] });
-    expect(tests[0].verify).toMatchObject([
-      { kind: "equal", expected: { name: "a" } },
-      { kind: "custom", expected: { users: [{ name: "a" }] } },
-    ]);
-    expect(tests[1].runner).toMatchObject({ params: { name: "a" } });
+    const expected = tests[0].verify.map(
+      (verifier) =>
+        verifier.kind !== "throws" &&
+        verifier.expected &&
+        staticValue(verifier.expected),
+    );
+    const runner = tests[1].runner;
+
+    expect(argsOf(tests[0]).map(staticValue)).toEqual([{ name: "a" }, 2]);
+    expect(expected).toEqual([{ name: "a" }, { users: [{ name: "a" }] }]);
+    expect(runner.kind === "runner" && staticValue(runner.params!)).toEqual({
+      name: "a",
+    });
   });
 
-  it("gives every reference its own copy", () => {
-    const { tests } = compile(`
+  it("shares one expression that evaluates to a copy per reference", async () => {
+    const { tests } = parse(`
 call: ./m.ts
 fixtures:
   list: [1]
@@ -42,16 +60,20 @@ tests:
   - name: b
     args: [!fixture list]
 `);
-    const [first, second] = tests.map((test) => test.runner);
-    if (first.kind !== "call" || second.kind !== "call") throw new Error();
+    const [first, second] = tests.map(argsOf);
+    const [a, b] = (await evaluate(
+      { kind: "array", items: first, location: tests[0].location },
+      noFactories,
+    )) as Array<unknown>;
 
-    expect(first.args[0]).toEqual([1]);
-    expect(first.args[0]).not.toBe(first.args[1]);
-    expect(first.args[0]).not.toBe(second.args[0]);
+    expect(deref(first[0])).toBe(deref(first[1]));
+    expect(deref(first[0])).toBe(deref(second[0]));
+    expect(a).toEqual([1]);
+    expect(a).not.toBe(b);
   });
 
   it("resolves fixtures that reference other fixtures", () => {
-    const { tests } = compile(`
+    const { tests } = parse(`
 call: ./m.ts
 fixtures:
   team: { lead: !fixture user }
@@ -61,13 +83,13 @@ tests:
     args: [!fixture team]
 `);
 
-    expect(tests[0].runner).toMatchObject({
-      args: [{ lead: { name: "a" } }],
-    });
+    expect(argsOf(tests[0]).map(staticValue)).toEqual([
+      { lead: { name: "a" } },
+    ]);
   });
 
   it("locates a verifier that comes from a fixture at its use", () => {
-    const { tests } = compile(`
+    const { tests } = parse(`
 call: ./m.ts
 fixtures:
   check: { equal: 1 }
@@ -77,15 +99,17 @@ tests:
       - !fixture check
 `);
 
-    expect(tests[0].verify[0]).toMatchObject({
+    const [verifier] = tests[0].verify;
+
+    expect(verifier).toMatchObject({
       kind: "equal",
-      expected: 1,
       location: { line: 8, column: 18 },
     });
+    expect(verifier.kind === "equal" && staticValue(verifier.expected)).toBe(1);
   });
 
   it("turns a !factory into one call shared by every reference", () => {
-    const { tests, modules } = compile(`
+    const { tests, modules } = parse(`
 call: ./m.ts
 fixtures:
   name: main
@@ -98,24 +122,22 @@ tests:
   - name: b
     args: [!fixture db]
 `);
-    const [first, second] = tests.map((test) => test.runner);
-    if (first.kind !== "call" || second.kind !== "call") throw new Error();
-    const factory = first.args[0];
+    const [first, second] = tests.map(argsOf);
+    const factory = deref(first[0]) as ExprFactory;
 
-    expect(factory).toBeInstanceOf(FactoryCall);
     expect(factory).toMatchObject({
-      ref: { module: "./db.ts", export: "open" },
-      args: ["main"],
+      kind: "factory",
+      func: { module: "./db.ts", export: "open" },
       location: { line: 6, column: 5 },
     });
-    expect(first.args[1]).toEqual({ db: factory });
-    expect((first.args[1] as { db: unknown }).db).toBe(factory);
-    expect(second.args[0]).toBe(factory);
+    expect(staticValue(factory.args)).toEqual(["main"]);
+    expect(staticValue(first[1])).toEqual({ db: factory });
+    expect(deref(second[0])).toBe(factory);
     expect(modules).toEqual(["./db.ts", "./m.ts"]);
   });
 
   it("passes factories to factories", () => {
-    const { tests } = compile(`
+    const { tests } = parse(`
 call: ./m.ts
 fixtures:
   conn: !factory { call: ./db.ts#connect }
@@ -126,13 +148,15 @@ tests:
   - name: a
     args: [!fixture db]
 `);
-    const runner = tests[0].runner;
-    if (runner.kind !== "call") throw new Error();
-    const db = runner.args[0] as FactoryCall;
+    const db = deref(argsOf(tests[0])[0]) as ExprFactory;
+    const [conn, log] = db.args.items.map(deref);
 
-    expect(db.args).toEqual([expect.any(FactoryCall), expect.any(FactoryCall)]);
-    expect(db.args[0]).toMatchObject({ ref: { export: "connect" }, args: [] });
-    expect(db.args[1]).toMatchObject({ ref: { export: "log" } });
+    expect(conn).toMatchObject({
+      kind: "factory",
+      func: { export: "connect" },
+    });
+    expect(staticValue((conn as ExprFactory).args)).toEqual([]);
+    expect(log).toMatchObject({ kind: "factory", func: { export: "log" } });
   });
 
   it.each([
@@ -159,15 +183,15 @@ tests:
     [
       "a factory without a call",
       "call: ./m.ts\nfixtures:\n  f: !factory { args: [] }\ntests: [{ name: t, args: [!fixture f] }]",
-      /x\.test\.yaml:3:15: !factory is malformed: call: Required/,
+      /x\.test\.yaml:3:15: !factory needs call: path#export/,
     ],
     [
       "a factory with an unknown key",
       "call: ./m.ts\nfixtures:\n  f: !factory { call: ./f.ts, params: 1 }\ntests: [{ name: t, args: [!fixture f] }]",
-      /!factory is malformed/,
+      /!factory takes only call and args/,
     ],
   ])("rejects %s", (_, source, message) => {
-    expect(() => compile(source)).toThrow(YamlTestsError);
-    expect(() => compile(source)).toThrow(message);
+    expect(() => parse(source)).toThrow(YamlTestsError);
+    expect(() => parse(source)).toThrow(message);
   });
 });

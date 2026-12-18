@@ -21,14 +21,14 @@
 //         - verifier: ./rows.ts#rows
 //           expected: [...]
 //
-// Paths are relative to the YAML file. See `compile.ts` for the full shape
+// Paths are relative to the YAML file. See `parse.ts` for the full shape
 // and `types.ts` for the runner and verifier signatures.
 
 import { extname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { compileYamlTests } from "./compile.js";
+import { parseYamlTests } from "./parse.js";
 
-export { YamlTestsError } from "./compile.js";
+export { YamlTestsError } from "./parse.js";
 export type * from "./types.js";
 
 export interface YamlTestsOptions {
@@ -60,7 +60,7 @@ export function yamlTests(options: YamlTestsOptions = {}): YamlTestsPlugin {
     transform(source, id) {
       if (id.includes("?") || !include.test(id)) return;
 
-      const { modules } = compileYamlTests(source, id);
+      const { modules } = parseYamlTests(source, id);
       const imports = modules.map(
         (module, index) =>
           `import * as m${index} from ${JSON.stringify(module)};`,

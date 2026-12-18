@@ -8,11 +8,13 @@
 //
 //   call: ./math.ts#add          # or `runner: ./harness.ts#run` + `params:`
 //   env: { TZ: UTC }             # per-test overrides, restored afterwards
+//   fixtures:                    # each `!fixture name` gets its own copy
+//     big: 1000000
 //   tests:
 //     - name: adds
-//       args: [1, 2]
+//       args: [1, !fixture big]
 //       verify:
-//         - equal: 3             # also `match:` (subset) and `throws:`
+//         - equal: 1000001       # also `match:` (subset) and `throws:`
 //         - verifier: ./rows.ts#rows
 //           expected: [...]
 //

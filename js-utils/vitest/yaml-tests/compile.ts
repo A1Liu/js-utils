@@ -6,6 +6,7 @@ import {
   type Document,
 } from "yaml";
 import { z } from "zod";
+import { fixtureTag, resolveFixtures } from "./fixtures.js";
 
 /** `path#export`; the export defaults to `default`. */
 export interface ModuleRef {
@@ -120,6 +121,7 @@ const TestSchema = z
 const FileSchema = z
   .object({
     ...Invocation,
+    fixtures: z.record(z.string(), z.unknown()).optional(),
     tests: z.array(TestSchema).min(1),
   })
   .strict();
@@ -131,10 +133,18 @@ export class YamlTestsError extends Error {
 /** Parses and checks a `*.test.yaml` source into what the runtime runs. */
 export function compileYamlTests(source: string, file: string): CompiledFile {
   const lineCounter = new LineCounter();
-  const doc = parseDocument(source, { merge: true, lineCounter });
+  const doc = parseDocument(source, {
+    merge: true,
+    lineCounter,
+    customTags: [fixtureTag],
+  });
   if (doc.errors.length > 0) {
     throw new YamlTestsError(`${file}: ${doc.errors[0].message}`);
   }
+  resolveFixtures(doc, (node, message) => {
+    const { line, col } = lineCounter.linePos(node.range?.[0] ?? 0);
+    throw new YamlTestsError(`${file}:${line}:${col}: ${message}`);
+  });
 
   const parsed = FileSchema.safeParse(doc.toJS());
   if (!parsed.success) {

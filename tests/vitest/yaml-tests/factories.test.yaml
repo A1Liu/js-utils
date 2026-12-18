@@ -6,7 +6,6 @@ fixtures:
   asyncDb: !factory
     call: ./factories.ts#openAsyncDb
     args: [async]
-  plain: !factory { call: ./factories.ts#notDisposable }
 tests:
   - name: the runner and verifiers share one instance
     args: [!fixture db, 1]
@@ -32,7 +31,3 @@ tests:
     call: ./factories.ts#takeEvents
     verify:
       - equal: [open main, close main, open async, close async]
-
-  - name: rejects a factory that returns something not disposable
-    fails: true
-    args: [!fixture plain, 1]

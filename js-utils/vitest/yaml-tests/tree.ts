@@ -1,8 +1,3 @@
-// Reads the structure of a `*.test.yaml` document top-down. `decompose` splits
-// a node into a map or a list of child nodes, following aliases and merge keys,
-// and the `expect*` helpers check a node's shape or read a leaf. Fixtures and
-// factories only appear inside expressions; see `expr.ts`.
-
 import {
   isAlias,
   isMap,
@@ -37,7 +32,7 @@ export interface ListNode {
 export const FIXTURE = "!fixture";
 export const FACTORY = "!factory";
 
-/** Keeps `!fixture name` a plain scalar for the reader to resolve. */
+/** Keeps `!fixture name` a plain scalar for the expression builder. */
 export const fixtureTag: ScalarTag = {
   tag: FIXTURE,
   resolve: (name) => name,
@@ -56,7 +51,7 @@ export class YamlTestsError extends Error {
 
 export class TreeReader {
   constructor(
-    readonly file: string,
+    private readonly file: string,
     private readonly doc: Document,
     private readonly lineCounter: LineCounter,
   ) {}

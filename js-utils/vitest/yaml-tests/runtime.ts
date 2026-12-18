@@ -1,7 +1,3 @@
-// What a compiled `*.test.yaml` module calls to register its tests. It reads
-// and parses the YAML file itself, as the plugin did, so values keep their exact types and
-// failures can point at YAML lines.
-
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { inspect } from "node:util";
@@ -235,13 +231,13 @@ const self = [import.meta.url, fileURLToPath(import.meta.url)];
 async function at<T>(
   file: string,
   label: string,
-  location: Location | undefined,
+  location: Location,
   body: () => Promise<T>,
 ): Promise<T> {
   try {
     return await body();
   } catch (error) {
-    if (error instanceof Error && error.stack && location) {
+    if (error instanceof Error && error.stack) {
       const frame = `    at ${label} (${file}:${location.line}:${location.column})`;
       error.stack = insertCallerFrame(error.stack, frame, self);
     }

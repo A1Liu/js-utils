@@ -5,7 +5,7 @@
   "scripts": {
     "ts-check": "tsc",
     "test": "vitest run",
-    "watch": "vitest"
+    "watch": "vitest watch"
   },
   "devDependencies": {
     "@a1liu/js-utils": "workspace:*",

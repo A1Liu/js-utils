@@ -10,6 +10,9 @@
 //   env: { TZ: UTC }             # per-test overrides, restored afterwards
 //   fixtures:                    # each `!fixture name` gets its own copy
 //     big: 1000000
+//     db: !factory               # called once per test, disposed after it
+//       call: ./db.ts#open       # returns a Disposable or AsyncDisposable
+//       args: [test]
 //   tests:
 //     - name: adds
 //       args: [1, !fixture big]

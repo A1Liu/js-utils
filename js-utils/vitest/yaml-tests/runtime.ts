@@ -14,6 +14,7 @@ import {
   type Location,
   type ModuleRef,
 } from "./compile.js";
+import { FactoryCall } from "./fixtures.js";
 import { insertCallerFrame } from "./stack.js";
 import type { RunOutcome, VerifyContext, YamlTestContext } from "./types.js";
 
@@ -46,11 +47,12 @@ async function runTest(
 
   const errors: Array<unknown> = [];
   try {
-    const outcome = await at(file, "run", spec.location, () =>
-      run(spec, modules, context),
+    const live = await callFactories(file, spec, modules, context);
+    const outcome = await at(file, "run", live.location, () =>
+      run(live, modules, context),
     );
     const verifyContext: VerifyContext = { ...context, outcome };
-    for (const verifier of spec.verify) {
+    for (const verifier of live.verify) {
       await at(file, verifier.kind, verifier.location, () =>
         verify(verifier, modules, verifyContext),
       );
@@ -72,6 +74,92 @@ async function runTest(
   if (errors.length > 1) {
     throw new AggregateError(errors, `${spec.name}: ${errors.length} errors`);
   }
+}
+
+/**
+ * `spec` with each `!factory` called once for this test. Its instance is
+ * disposed with the test's cleanups.
+ */
+async function callFactories(
+  file: string,
+  spec: CompiledTest,
+  modules: Modules,
+  context: YamlTestContext,
+): Promise<CompiledTest> {
+  const instances = new Map<FactoryCall, Promise<unknown>>();
+
+  const create = async (factory: FactoryCall): Promise<unknown> => {
+    const args = (await live(factory.args)) as Array<unknown>;
+    return at(file, "factory", factory.location, async () => {
+      const instance = await lookup(modules, factory.ref)(...args);
+      const dispose = disposerOf(instance);
+      if (!dispose) {
+        const { module, export: name } = factory.ref;
+        throw new TypeError(
+          `${module}#${name} returned neither a Disposable nor an AsyncDisposable`,
+        );
+      }
+      context.onCleanup(dispose);
+      return instance;
+    });
+  };
+
+  const live = async (value: unknown): Promise<unknown> => {
+    if (value instanceof FactoryCall) {
+      let instance = instances.get(value);
+      if (!instance) {
+        instance = create(value);
+        instances.set(value, instance);
+      }
+      return instance;
+    }
+    if (Array.isArray(value)) {
+      const items = [];
+      for (const item of value) items.push(await live(item));
+      return items;
+    }
+    if (isPlainObject(value)) {
+      const entries = [];
+      for (const [key, item] of Object.entries(value)) {
+        entries.push([key, await live(item)]);
+      }
+      return Object.fromEntries(entries);
+    }
+    return value;
+  };
+
+  const runner =
+    spec.runner.kind === "call"
+      ? {
+          ...spec.runner,
+          args: (await live(spec.runner.args)) as Array<unknown>,
+        }
+      : { ...spec.runner, params: await live(spec.runner.params) };
+  const verify: Array<CompiledVerifier> = [];
+  for (const verifier of spec.verify) {
+    verify.push(
+      verifier.kind === "throws"
+        ? verifier
+        : { ...verifier, expected: await live(verifier.expected) },
+    );
+  }
+  return { ...spec, runner, verify };
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  if (typeof value !== "object" || value === null) return false;
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+}
+
+function disposerOf(value: unknown): (() => unknown) | undefined {
+  if (typeof value !== "object" || value === null) return undefined;
+  const target = value as Partial<AsyncDisposable & Disposable>;
+  const asyncDispose = target[Symbol.asyncDispose];
+  if (typeof asyncDispose === "function") return () => asyncDispose.call(value);
+  const dispose = target[Symbol.dispose];
+  if (typeof dispose === "function") return () => dispose.call(value);
+  return undefined;
 }
 
 const self = [import.meta.url, fileURLToPath(import.meta.url)];

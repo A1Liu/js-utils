@@ -72,12 +72,12 @@ tests:
     expect(a).not.toBe(b);
   });
 
-  it("resolves fixtures that reference other fixtures", () => {
+  it("resolves fixtures that reference fixtures above them", () => {
     const { tests } = parse(`
 call: ./m.ts
 fixtures:
-  team: { lead: !fixture user }
   user: { name: a }
+  team: { lead: !fixture user }
 tests:
   - name: a
     args: [!fixture team]
@@ -159,9 +159,14 @@ tests:
       /x\.test\.yaml:4:21: no fixture named nope/,
     ],
     [
-      "a cycle",
-      "call: ./m.ts\nfixtures:\n  a: !fixture b\n  b: !fixture a\ntests: [{ name: t, args: [!fixture a] }]",
-      /cycle: a -> b -> a/,
+      "a fixture that uses one below it",
+      "call: ./m.ts\nfixtures:\n  team: { lead: !fixture user }\n  user: { name: a }\ntests: [{ name: t }]",
+      /x\.test\.yaml:3:26: fixture user isn't defined yet; a fixture can only use fixtures above it/,
+    ],
+    [
+      "a fixture that uses itself",
+      "call: ./m.ts\nfixtures:\n  a: [!fixture a]\ntests: [{ name: t }]",
+      /fixture a isn't defined yet/,
     ],
     [
       "a reference that isn't a name",

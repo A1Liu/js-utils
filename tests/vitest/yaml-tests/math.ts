@@ -14,3 +14,8 @@ export function readEnv(key: string): string | null {
 export function writeEnv(key: string, value: string): void {
   process.env[key] = value;
 }
+
+export function append<T>(list: Array<T>, item: T): Array<T> {
+  list.push(item);
+  return list;
+}

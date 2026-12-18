@@ -1,25 +1,12 @@
-// A `*.test.yaml` file as expressions, which the runtime evaluates per test.
-// YAML aliases and `!fixture name` become `ExprAlias`es that share their
-// target, and a `!factory` inside `fixtures` becomes an `ExprFactory`.
+// A `*.test.yaml` file's inputs and expectations as expressions, which the
+// runtime evaluates per test. YAML aliases and `!fixture name` become
+// `ExprAlias`es that share their target, and a `!factory` inside `fixtures`
+// becomes an `ExprFactory`.
 
-import {
-  isAlias,
-  isMap,
-  isNode,
-  isScalar,
-  isSeq,
-  type CollectionTag,
-  type Document,
-  type LineCounter,
-  type Node,
-  type ScalarTag,
-} from "yaml";
+import { isAlias, isMap, isScalar, isSeq, type Node } from "yaml";
+import { FACTORY, FIXTURE, type Location, type TreeReader } from "./tree.js";
 
-/** 1-based, as editors and stack traces count. */
-export interface Location {
-  line: number;
-  column: number;
-}
+export type { Location } from "./tree.js";
 
 /** `path#export`; the export defaults to `default`. */
 export interface ModuleRef {
@@ -62,196 +49,121 @@ export interface ExprFactory {
 
 export type Expr = ExprValue | ExprMap | ExprArray | ExprAlias | ExprFactory;
 
-const FIXTURE = "!fixture";
-const FACTORY = "!factory";
+/** Builds expressions from nodes, sharing one expression per node. */
+export class ExprBuilder {
+  private readonly built = new Map<Node, Expr>();
+  private readonly building = new Set<Node>();
+  private readonly fixtures = new Map<string, Expr>();
+  private readonly resolving: Array<string> = [];
 
-/** Keeps `!fixture name` a plain scalar for `buildExpr` to resolve. */
-export const fixtureTag: ScalarTag = {
-  tag: FIXTURE,
-  resolve: (name) => name,
-};
+  constructor(
+    private readonly reader: TreeReader,
+    private readonly ref: (text: string) => ModuleRef,
+  ) {}
 
-/** Keeps `!factory` a tagged map for `buildExpr` to resolve. */
-export const factoryTag: CollectionTag = {
-  tag: FACTORY,
-  collection: "map",
-  resolve: (map) => map,
-};
-
-export interface BuildHooks {
-  ref(text: string): ModuleRef;
-  fail(location: Location, message: string): never;
-}
-
-/** The expression for `doc`, whose root holds the `fixtures` map if any. */
-export function buildExpr(
-  doc: Document,
-  lineCounter: LineCounter,
-  { ref, fail }: BuildHooks,
-): Expr {
-  const locate = (node: Node): Location => {
-    const { line, col } = lineCounter.linePos(node.range?.[0] ?? 0);
-    return { line, column: col };
-  };
-
-  const root = doc.contents;
-  const definitions: unknown = isMap(root)
-    ? root.get("fixtures", true)
-    : undefined;
-  const fixtures = new Map<string, Expr>();
-  const resolving: Array<string> = [];
-  const built = new Map<Node, Expr>();
-  const building = new Set<Node>();
-
-  const fixture = (reference: Node): Expr => {
-    if (!isScalar(reference) || typeof reference.value !== "string") {
-      return fail(locate(reference), `${FIXTURE} takes a fixture name`);
+  /** Builds every fixture, so a broken one fails even if no test uses it. */
+  buildFixtures(): void {
+    for (const [name, definition] of this.reader.fixtures) {
+      this.fixture(name, this.reader.locate(definition));
     }
-    return fixtureNamed(reference.value, locate(reference));
-  };
+  }
 
-  const fixtureNamed = (name: string, location: Location): Expr => {
-    const done = fixtures.get(name);
+  build(node: Node): Expr {
+    return this.node(node, false);
+  }
+
+  private fixture(name: string, location: Location): Expr {
+    const done = this.fixtures.get(name);
     if (done) return done;
-    if (resolving.includes(name)) {
-      return fail(
+    if (this.resolving.includes(name)) {
+      return this.reader.fail(
         location,
-        `fixtures form a cycle: ${[...resolving, name].join(" -> ")}`,
+        `fixtures form a cycle: ${[...this.resolving, name].join(" -> ")}`,
       );
     }
 
-    const definition = isMap(definitions)
-      ? definitions.get(name, true)
-      : undefined;
-    if (!isNode(definition)) return fail(location, `no fixture named ${name}`);
-
-    resolving.push(name);
-    const expr = build(definition, true);
-    resolving.pop();
-    fixtures.set(name, expr);
+    this.resolving.push(name);
+    const definition = this.reader.fixtures.get(name);
+    if (!definition)
+      return this.reader.fail(location, `no fixture named ${name}`);
+    const expr = this.node(definition, true);
+    this.resolving.pop();
+    this.fixtures.set(name, expr);
     return expr;
-  };
+  }
 
-  const factory = (node: Node, inFixtures: boolean): ExprFactory => {
-    const location = locate(node);
-    if (!inFixtures)
-      return fail(location, `${FACTORY} only works inside fixtures`);
-    if (!isMap(node)) {
-      return fail(location, `${FACTORY} takes a map with call and args`);
-    }
-
-    const fields = new Map<string, Expr>();
-    for (const pair of node.items) {
-      const key = isScalar(pair.key) ? String(pair.key.value) : "";
-      if (key !== "call" && key !== "args") {
-        return fail(location, `${FACTORY} takes only call and args`);
-      }
-      fields.set(key, valueOf(pair.value, pair.key as Node, true));
-    }
-
-    const call = fields.get("call");
-    const callValue = call && deref(call);
-    if (callValue?.kind !== "value" || typeof callValue.value !== "string") {
-      return fail(location, `${FACTORY} needs call: path#export`);
-    }
-
-    const argsExpr = fields.get("args");
-    const args: Expr = argsExpr
-      ? deref(argsExpr)
-      : { kind: "array", items: [], location };
-    if (args.kind !== "array") {
-      return fail(args.location, `${FACTORY} args must be a list`);
-    }
-
-    return { kind: "factory", func: ref(callValue.value), args, location };
-  };
-
-  const valueOf = (value: unknown, parent: Node, inFixtures: boolean): Expr =>
-    isNode(value)
-      ? build(value, inFixtures)
-      : { kind: "value", value: null, location: locate(parent) };
-
-  const map = (node: Node, inFixtures: boolean): ExprMap => {
-    if (!isMap(node)) throw new TypeError("expected a map");
-    const entries = new Map<string, Expr>();
-    const merged: Array<Expr> = [];
-
-    for (const pair of node.items) {
-      const key = pair.key as Node;
-      if (isScalar(key) && typeof key.value === "symbol") {
-        merged.push(valueOf(pair.value, key, inFixtures));
-        continue;
-      }
-      if (!isScalar(key)) return fail(locate(key), "map keys must be scalars");
-
-      const name = String(key.value);
-      entries.set(
-        name,
-        node === definitions
-          ? fixtureNamed(name, locate(key))
-          : valueOf(pair.value, key, inFixtures),
-      );
-    }
-
-    for (const source of merged) {
-      const target = deref(source);
-      const sources =
-        target.kind === "array" ? target.items.map(deref) : [target];
-      for (const from of sources) {
-        if (from.kind !== "map") {
-          return fail(from.location, "a merge key takes maps");
-        }
-        for (const [key, value] of from.entries) {
-          if (!entries.has(key)) entries.set(key, value);
-        }
-      }
-    }
-
-    return { kind: "map", entries, location: locate(node) };
-  };
-
-  const build = (node: Node, inFixtures: boolean): Expr => {
-    const location = locate(node);
+  private node(node: Node, inFixtures: boolean): Expr {
+    const { reader } = this;
+    const location = reader.locate(node);
     if (isAlias(node)) {
-      const target = node.resolve(doc);
-      if (!target) return fail(location, `unknown alias *${node.source}`);
-      return { kind: "alias", target: build(target, inFixtures), location };
+      const target = this.node(reader.aliased(node), inFixtures);
+      return { kind: "alias", target, location };
     }
 
-    const done = built.get(node);
+    const done = this.built.get(node);
     if (done) return done;
-    if (building.has(node)) return fail(location, "an alias refers to itself");
-    building.add(node);
+    if (this.building.has(node)) {
+      return reader.fail(location, "an alias refers to itself");
+    }
+    this.building.add(node);
 
     let expr: Expr;
     if (node.tag === FIXTURE) {
-      expr = { kind: "alias", target: fixture(node), location };
+      const { name } = reader.fixture(node);
+      expr = { kind: "alias", target: this.fixture(name, location), location };
     } else if (node.tag === FACTORY) {
-      expr = factory(node, inFixtures);
+      expr = this.factory(node, inFixtures);
     } else if (isMap(node)) {
-      expr = map(node, inFixtures);
+      const entries = new Map<string, Expr>();
+      for (const [key, value] of reader.entriesOf(node)) {
+        entries.set(key, this.node(value, inFixtures));
+      }
+      expr = { kind: "map", entries, location };
     } else if (isSeq(node)) {
-      expr = {
-        kind: "array",
-        items: node.items.map((item) => valueOf(item, node, inFixtures)),
-        location,
-      };
+      const items = node.items.map((item) =>
+        this.node(reader.child(item, node), inFixtures),
+      );
+      expr = { kind: "array", items, location };
     } else {
-      expr = {
-        kind: "value",
-        value: isScalar(node) ? node.value : null,
-        location,
-      };
+      const value = isScalar(node) ? node.value : null;
+      expr = { kind: "value", value, location };
     }
 
-    building.delete(node);
-    built.set(node, expr);
+    this.building.delete(node);
+    this.built.set(node, expr);
     return expr;
-  };
+  }
 
-  return isNode(root)
-    ? build(root, false)
-    : { kind: "value", value: null, location: { line: 1, column: 1 } };
+  private factory(node: Node, inFixtures: boolean): ExprFactory {
+    const { reader } = this;
+    const location = reader.locate(node);
+    if (!inFixtures) {
+      return reader.fail(location, `${FACTORY} only works inside fixtures`);
+    }
+    if (!isMap(node)) {
+      return reader.fail(location, `${FACTORY} takes a map with call and args`);
+    }
+
+    const fields = reader.entriesOf(node);
+    for (const key of fields.keys()) {
+      if (key !== "call" && key !== "args") {
+        reader.fail(location, `${FACTORY} takes only call and args`);
+      }
+    }
+    const call = fields.get("call");
+    if (!call)
+      return reader.fail(location, `${FACTORY} needs call: path#export`);
+    const func = this.ref(reader.expectString(call, `${FACTORY} call`));
+
+    const argsNode = fields.get("args");
+    const args: Expr = argsNode
+      ? deref(this.node(argsNode, true))
+      : { kind: "array", items: [], location };
+    if (args.kind !== "array") {
+      return reader.fail(args.location, `${FACTORY} args must be a list`);
+    }
+    return { kind: "factory", func, args, location };
+  }
 }
 
 /** Follows aliases to what they name. */
@@ -260,27 +172,7 @@ export function deref(expr: Expr): Expr {
   return expr;
 }
 
-/** The expression at `path`, following aliases on the way but not at it. */
-export function exprAt(
-  root: Expr,
-  path: Array<string | number>,
-): Expr | undefined {
-  let expr: Expr | undefined = root;
-  for (const key of path) {
-    const target = deref(expr);
-    if (target.kind === "map" && typeof key === "string") {
-      expr = target.entries.get(key);
-    } else if (target.kind === "array" && typeof key === "number") {
-      expr = target.items[key];
-    } else {
-      return undefined;
-    }
-    if (expr === undefined) return undefined;
-  }
-  return expr;
-}
-
-/** `expr` as plain data for checking its shape; factories stay as they are. */
+/** `expr` as plain data, leaving factories as they are. */
 export function staticValue(expr: Expr): unknown {
   switch (expr.kind) {
     case "value":

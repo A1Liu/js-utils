@@ -1,11 +1,22 @@
 import { describe, expect, it } from "vitest";
-import { compileYamlTests, parseRef, YamlTestsError } from "./compile.js";
+import { staticValue } from "./expr.js";
+import {
+  parseRef,
+  parseYamlTests,
+  YamlTestsError,
+  type ParsedTest,
+} from "./parse.js";
 
-const compile = (source: string) => compileYamlTests(source, "x.test.yaml");
+const parse = (source: string) => parseYamlTests(source, "x.test.yaml");
 
-describe("compileYamlTests", () => {
+const inputOf = ({ runner }: ParsedTest): unknown => {
+  const input = runner.kind === "call" ? runner.args : runner.params;
+  return input && staticValue(input);
+};
+
+describe("parseYamlTests", () => {
   it("lists each module once, in first-use order", () => {
-    const { modules, tests } = compile(`
+    const { modules, tests } = parse(`
 call: ./a.ts#f
 tests:
   - name: one
@@ -16,11 +27,11 @@ tests:
 `);
 
     expect(modules).toEqual(["./a.ts", "./b.ts"]);
-    expect(tests[1].runner).toEqual({
+    expect(tests[1].runner).toMatchObject({
       kind: "call",
       ref: { module: "./a.ts", export: "g" },
-      args: [],
     });
+    expect(inputOf(tests[1])).toEqual([]);
     expect(tests[0].verify).toMatchObject([
       {
         kind: "custom",
@@ -31,7 +42,7 @@ tests:
   });
 
   it("lets a test's call override the file's runner", () => {
-    const { tests } = compile(`
+    const { tests } = parse(`
 runner: ./h.ts#run
 params: { a: 1 }
 tests:
@@ -45,7 +56,7 @@ tests:
   });
 
   it("locates tests and verifiers, through aliases", () => {
-    const { tests } = compile(`
+    const { tests } = parse(`
 call: ./m.ts
 tests:
   - name: a
@@ -64,19 +75,19 @@ tests:
     expect(tests[1].verify[1].location).toEqual({ line: 7, column: 9 });
   });
 
-  it("falls back to the test's location for merged-in verifiers", () => {
-    const { tests } = compile(`
+  it("locates merged-in verifiers where they're written", () => {
+    const { tests } = parse(`
 call: ./m.ts
 tests:
   - name: a
     <<: { verify: [{ equal: 1 }] }
 `);
 
-    expect(tests[0].verify[0].location).toEqual({ line: 4, column: 5 });
+    expect(tests[0].verify[0].location).toEqual({ line: 5, column: 20 });
   });
 
   it("treats an explicit null as the test's own params", () => {
-    const { tests } = compile(`
+    const { tests } = parse(`
 runner: ./h.ts
 params: { a: 1 }
 tests:
@@ -84,7 +95,8 @@ tests:
     params: ~
 `);
 
-    expect(tests[0].runner).toMatchObject({ params: null });
+    expect(tests[0].runner.kind).toBe("runner");
+    expect(inputOf(tests[0])).toBeNull();
   });
 
   it.each([
@@ -147,7 +159,7 @@ tests:
       /a verifier is one of/,
     ],
   ])("rejects %s", (_, source, message) => {
-    expect(() => compile(source)).toThrow(YamlTestsError);
-    expect(() => compile(source)).toThrow(message);
+    expect(() => parse(source)).toThrow(YamlTestsError);
+    expect(() => parse(source)).toThrow(message);
   });
 });

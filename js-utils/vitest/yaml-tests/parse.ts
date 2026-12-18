@@ -1,49 +1,41 @@
-import {
-  isAlias,
-  isCollection,
-  LineCounter,
-  parseDocument,
-  type Document,
-  type Node,
-} from "yaml";
+import { LineCounter, parseDocument } from "yaml";
 import { z } from "zod";
-import { factoryTag, fixtureTag, resolveFixtures } from "./fixtures.js";
+import {
+  buildExpr,
+  exprAt,
+  factoryTag,
+  fixtureTag,
+  staticValue,
+  type Expr,
+  type Location,
+  type ModuleRef,
+} from "./expr.js";
 
-/** `path#export`; the export defaults to `default`. */
-export interface ModuleRef {
-  module: string;
-  export: string;
-}
+export type { Location, ModuleRef } from "./expr.js";
 
-export type CompiledRunner =
-  | { kind: "call"; ref: ModuleRef; args: Array<unknown> }
-  | { kind: "runner"; ref: ModuleRef; params: unknown };
+export type ParsedRunner =
+  | { kind: "call"; ref: ModuleRef; args: Expr }
+  | { kind: "runner"; ref: ModuleRef; params: Expr | undefined };
 
-/** 1-based, as editors and stack traces count. */
-export interface Location {
-  line: number;
-  column: number;
-}
-
-export type CompiledVerifier = (
-  | { kind: "equal" | "match"; expected: unknown }
+export type ParsedVerifier = (
+  | { kind: "equal" | "match"; expected: Expr }
   | { kind: "throws"; expected: ExpectedThrow }
-  | { kind: "custom"; ref: ModuleRef; expected: unknown }
-) & { location?: Location };
+  | { kind: "custom"; ref: ModuleRef; expected: Expr | undefined }
+) & { location: Location };
 
 export type ExpectedThrow = true | { message?: string; name?: string };
 
-export interface CompiledTest {
+export interface ParsedTest {
   name: string;
   mode: "run" | "skip" | "only" | "fails";
   env: Record<string, string | null>;
-  runner: CompiledRunner;
-  verify: Array<CompiledVerifier>;
-  location?: Location;
+  runner: ParsedRunner;
+  verify: Array<ParsedVerifier>;
+  location: Location;
 }
 
-export interface CompiledFile {
-  tests: Array<CompiledTest>;
+export interface ParsedFile {
+  tests: Array<ParsedTest>;
   /** Every module the tests reference, in first-use order. */
   modules: Array<string>;
 }
@@ -131,8 +123,11 @@ export class YamlTestsError extends Error {
   override name = "YamlTestsError";
 }
 
-/** Parses and checks a `*.test.yaml` source into what the runtime runs. */
-export function compileYamlTests(source: string, file: string): CompiledFile {
+/**
+ * Parses a `*.test.yaml` source into tests whose inputs and expectations are
+ * expressions for the runtime to evaluate, and checks its shape.
+ */
+export function parseYamlTests(source: string, file: string): ParsedFile {
   const lineCounter = new LineCounter();
   const doc = parseDocument(source, {
     merge: true,
@@ -149,26 +144,15 @@ export function compileYamlTests(source: string, file: string): CompiledFile {
     modules.add(parsed.module);
     return parsed;
   };
-  const position = (node: Node): Location | undefined => {
-    if (node.range === undefined || node.range === null) return undefined;
-    const { line, col } = lineCounter.linePos(node.range[0]);
-    return { line, column: col };
-  };
 
-  resolveFixtures(doc, {
+  const root = buildExpr(doc, lineCounter, {
     ref,
-    locate: position,
-    fail: (node, message) => {
-      const at = position(node);
-      throw new YamlTestsError(
-        at
-          ? `${file}:${at.line}:${at.column}: ${message}`
-          : `${file}: ${message}`,
-      );
+    fail: (at, message) => {
+      throw new YamlTestsError(`${file}:${at.line}:${at.column}: ${message}`);
     },
   });
 
-  const parsed = FileSchema.safeParse(doc.toJS());
+  const parsed = FileSchema.safeParse(staticValue(root));
   if (!parsed.success) {
     const issues = parsed.error.issues
       .map((issue) => `  ${issue.path.join(".") || "(root)"}: ${issue.message}`)
@@ -187,34 +171,38 @@ export function compileYamlTests(source: string, file: string): CompiledFile {
   };
   ensureOneOf("the file", defaults);
 
-  const compiled = tests.map((test, index): CompiledTest => {
+  const parsedTests = tests.map((test, index): ParsedTest => {
     const where = `tests.${index} (${test.name})`;
     ensureOneOf(where, test);
 
+    const path = ["tests", index];
+    const location = exprAt(root, path)!.location;
     const inherits = test.runner === undefined && test.call === undefined;
-    const { runner, call, params, args } = inherits
-      ? {
-          ...defaults,
-          params: "params" in test ? test.params : defaults.params,
-          args: "args" in test ? test.args : defaults.args,
-        }
-      : test;
+    const { runner, call } = inherits ? defaults : test;
+    const input = (name: "args" | "params"): Expr | undefined =>
+      exprAt(root, !inherits || name in test ? [...path, name] : [name]);
+    const args = input("args");
+    const params = input("params");
 
-    let compiledRunner: CompiledRunner;
+    let parsedRunner: ParsedRunner;
     if (runner !== undefined) {
       if (args !== undefined) {
         throw new YamlTestsError(
           `${file}: ${where} uses a runner, so it takes params, not args`,
         );
       }
-      compiledRunner = { kind: "runner", ref: ref(runner), params };
+      parsedRunner = { kind: "runner", ref: ref(runner), params };
     } else if (call !== undefined) {
       if (params !== undefined) {
         throw new YamlTestsError(
           `${file}: ${where} uses call, so it takes args, not params`,
         );
       }
-      compiledRunner = { kind: "call", ref: ref(call), args: args ?? [] };
+      parsedRunner = {
+        kind: "call",
+        ref: ref(call),
+        args: args ?? { kind: "array", items: [], location },
+      };
     } else {
       throw new YamlTestsError(
         `${file}: ${where} has neither a runner nor a call`,
@@ -230,31 +218,39 @@ export function compileYamlTests(source: string, file: string): CompiledFile {
       );
     }
 
-    const location = locate(doc, lineCounter, ["tests", index]);
     return {
       name: test.name,
       location,
       mode: modes[0] ?? "run",
       env: { ...defaults.env, ...test.env },
-      runner: compiledRunner,
-      verify: test.verify.map(
-        (entry, entryIndex): CompiledVerifier => ({
-          ...(entry.kind === "custom"
-            ? {
-                kind: "custom",
-                ref: ref(entry.verifier),
-                expected: entry.expected,
-              }
-            : entry),
-          location:
-            locate(doc, lineCounter, ["tests", index, "verify", entryIndex]) ??
-            location,
-        }),
-      ),
+      runner: parsedRunner,
+      verify: test.verify.map((entry, entryIndex): ParsedVerifier => {
+        const entryPath = [...path, "verify", entryIndex];
+        const at = exprAt(root, entryPath)!.location;
+        const field = (name: string) => exprAt(root, [...entryPath, name]);
+        switch (entry.kind) {
+          case "equal":
+          case "match":
+            return {
+              kind: entry.kind,
+              expected: field(entry.kind)!,
+              location: at,
+            };
+          case "throws":
+            return { ...entry, location: at };
+          case "custom":
+            return {
+              kind: "custom",
+              ref: ref(entry.verifier),
+              expected: field("expected"),
+              location: at,
+            };
+        }
+      }),
     };
   });
 
-  return { tests: compiled, modules: [...modules] };
+  return { tests: parsedTests, modules: [...modules] };
 }
 
 /**
@@ -267,25 +263,4 @@ export function parseRef(text: string): ModuleRef {
   return match
     ? { module: match[1], export: match[2] }
     : { module: text, export: "default" };
-}
-
-/** Where the node at `path` starts; undefined when a merge key supplied it. */
-function locate(
-  doc: Document,
-  lineCounter: LineCounter,
-  path: Array<string | number>,
-): Location | undefined {
-  let node: unknown = doc.contents;
-  for (const key of path) {
-    if (isAlias(node)) node = node.resolve(doc);
-    if (!isCollection(node)) return undefined;
-    node = node.get(key, true);
-  }
-  if (isAlias(node)) node = node.resolve(doc);
-
-  const start = (node as { range?: [number, number, number] } | undefined)
-    ?.range?.[0];
-  if (start === undefined) return undefined;
-  const { line, col } = lineCounter.linePos(start);
-  return { line, column: col };
 }

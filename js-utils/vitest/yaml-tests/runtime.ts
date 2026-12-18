@@ -6,15 +6,15 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { inspect } from "node:util";
 import { test, type TestContext } from "vitest";
+import type { Expr, ExprFactory } from "./expr.js";
 import {
-  compileYamlTests,
-  type CompiledTest,
-  type CompiledVerifier,
+  parseYamlTests,
   type ExpectedThrow,
   type Location,
   type ModuleRef,
-} from "./compile.js";
-import { FactoryCall } from "./fixtures.js";
+  type ParsedTest,
+  type ParsedVerifier,
+} from "./parse.js";
 import { insertCallerFrame } from "./stack.js";
 import type { RunOutcome, VerifyContext, YamlTestContext } from "./types.js";
 
@@ -22,7 +22,7 @@ type Modules = Record<string, Record<string, unknown>>;
 
 export function defineYamlTests(file: string, modules: Modules): void {
   const source = readFileSync(file, "utf8");
-  for (const spec of compileYamlTests(source, file).tests) {
+  for (const spec of parseYamlTests(source, file).tests) {
     const register =
       spec.mode === "run" ? test.sequential : test.sequential[spec.mode];
     register(spec.name, (context) => runTest(file, spec, modules, context));
@@ -31,7 +31,7 @@ export function defineYamlTests(file: string, modules: Modules): void {
 
 async function runTest(
   file: string,
-  spec: CompiledTest,
+  spec: ParsedTest,
   modules: Modules,
   test: TestContext,
 ): Promise<void> {
@@ -47,14 +47,24 @@ async function runTest(
 
   const errors: Array<unknown> = [];
   try {
-    const live = await callFactories(file, spec, modules, context);
-    const outcome = await at(file, "run", live.location, () =>
-      run(live, modules, context),
+    const factory = factories(file, modules, context);
+    const input = await evaluateInput(spec, factory);
+    const expected: Array<unknown> = [];
+    for (const verifier of spec.verify) {
+      expected.push(
+        verifier.kind === "throws"
+          ? verifier.expected
+          : verifier.expected && (await evaluate(verifier.expected, factory)),
+      );
+    }
+
+    const outcome = await at(file, "run", spec.location, () =>
+      run(spec, input, modules, context),
     );
     const verifyContext: VerifyContext = { ...context, outcome };
-    for (const verifier of live.verify) {
+    for (const [index, verifier] of spec.verify.entries()) {
       await at(file, verifier.kind, verifier.location, () =>
-        verify(verifier, modules, verifyContext),
+        verify(verifier, expected[index], modules, verifyContext),
       );
     }
   } catch (error) {
@@ -76,25 +86,50 @@ async function runTest(
   }
 }
 
+type Factory = (expr: ExprFactory) => Promise<unknown>;
+
+/** `expr` as plain data, with each factory's instance from `factory`. */
+export async function evaluate(expr: Expr, factory: Factory): Promise<unknown> {
+  switch (expr.kind) {
+    case "value":
+      return expr.value;
+    case "map": {
+      const entries = [];
+      for (const [key, value] of expr.entries) {
+        entries.push([key, await evaluate(value, factory)]);
+      }
+      return Object.fromEntries(entries);
+    }
+    case "array": {
+      const items = [];
+      for (const item of expr.items) items.push(await evaluate(item, factory));
+      return items;
+    }
+    case "alias":
+      return evaluate(expr.target, factory);
+    case "factory":
+      return factory(expr);
+  }
+}
+
 /**
- * `spec` with each `!factory` called once for this test. Its instance is
- * disposed with the test's cleanups.
+ * Calls each factory once for this test, however many times it's referenced,
+ * and disposes its instance with the test's cleanups.
  */
-async function callFactories(
+function factories(
   file: string,
-  spec: CompiledTest,
   modules: Modules,
   context: YamlTestContext,
-): Promise<CompiledTest> {
-  const instances = new Map<FactoryCall, Promise<unknown>>();
+): Factory {
+  const instances = new Map<ExprFactory, Promise<unknown>>();
 
-  const create = async (factory: FactoryCall): Promise<unknown> => {
-    const args = (await live(factory.args)) as Array<unknown>;
-    return at(file, "factory", factory.location, async () => {
-      const instance = await lookup(modules, factory.ref)(...args);
+  const create = async (expr: ExprFactory): Promise<unknown> => {
+    const args = (await evaluate(expr.args, factory)) as Array<unknown>;
+    return at(file, "factory", expr.location, async () => {
+      const instance = await lookup(modules, expr.func)(...args);
       const dispose = disposerOf(instance);
       if (!dispose) {
-        const { module, export: name } = factory.ref;
+        const { module, export: name } = expr.func;
         throw new TypeError(
           `${module}#${name} returned neither a Disposable nor an AsyncDisposable`,
         );
@@ -104,52 +139,24 @@ async function callFactories(
     });
   };
 
-  const live = async (value: unknown): Promise<unknown> => {
-    if (value instanceof FactoryCall) {
-      let instance = instances.get(value);
-      if (!instance) {
-        instance = create(value);
-        instances.set(value, instance);
-      }
-      return instance;
+  const factory: Factory = (expr) => {
+    let instance = instances.get(expr);
+    if (!instance) {
+      instance = create(expr);
+      instances.set(expr, instance);
     }
-    if (Array.isArray(value)) {
-      const items = [];
-      for (const item of value) items.push(await live(item));
-      return items;
-    }
-    if (isPlainObject(value)) {
-      const entries = [];
-      for (const [key, item] of Object.entries(value)) {
-        entries.push([key, await live(item)]);
-      }
-      return Object.fromEntries(entries);
-    }
-    return value;
+    return instance;
   };
-
-  const runner =
-    spec.runner.kind === "call"
-      ? {
-          ...spec.runner,
-          args: (await live(spec.runner.args)) as Array<unknown>,
-        }
-      : { ...spec.runner, params: await live(spec.runner.params) };
-  const verify: Array<CompiledVerifier> = [];
-  for (const verifier of spec.verify) {
-    verify.push(
-      verifier.kind === "throws"
-        ? verifier
-        : { ...verifier, expected: await live(verifier.expected) },
-    );
-  }
-  return { ...spec, runner, verify };
+  return factory;
 }
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== "object" || value === null) return false;
-  const prototype = Object.getPrototypeOf(value);
-  return prototype === Object.prototype || prototype === null;
+async function evaluateInput(
+  spec: ParsedTest,
+  factory: Factory,
+): Promise<unknown> {
+  const { runner } = spec;
+  if (runner.kind === "call") return evaluate(runner.args, factory);
+  return runner.params && evaluate(runner.params, factory);
 }
 
 function disposerOf(value: unknown): (() => unknown) | undefined {
@@ -182,8 +189,10 @@ async function at<T>(
   }
 }
 
+/** `input` is the evaluated args for a call, or params for a runner. */
 async function run(
-  spec: CompiledTest,
+  spec: ParsedTest,
+  input: unknown,
   modules: Modules,
   context: YamlTestContext,
 ): Promise<RunOutcome> {
@@ -192,8 +201,8 @@ async function run(
   try {
     const value =
       runner.kind === "call"
-        ? await fn(...runner.args)
-        : await fn(runner.params, context);
+        ? await fn(...(input as Array<unknown>))
+        : await fn(input, context);
     return { ok: true, value };
   } catch (error) {
     if (!spec.verify.some((verifier) => verifier.kind === "throws")) {
@@ -204,7 +213,8 @@ async function run(
 }
 
 async function verify(
-  verifier: CompiledVerifier,
+  verifier: ParsedVerifier,
+  expected: unknown,
   modules: Modules,
   context: VerifyContext,
 ): Promise<void> {
@@ -213,16 +223,16 @@ async function verify(
 
   switch (verifier.kind) {
     case "equal":
-      expect(valueOf(outcome)).toEqual(verifier.expected);
+      expect(valueOf(outcome)).toEqual(expected);
       return;
     case "match":
-      expect(valueOf(outcome)).toMatchObject(verifier.expected as object);
+      expect(valueOf(outcome)).toMatchObject(expected as object);
       return;
     case "throws":
-      checkThrow(outcome, verifier.expected, context);
+      checkThrow(outcome, expected as ExpectedThrow, context);
       return;
     case "custom":
-      await lookup(modules, verifier.ref)(verifier.expected, context);
+      await lookup(modules, verifier.ref)(expected, context);
       return;
   }
 }

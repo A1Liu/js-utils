@@ -29,6 +29,25 @@ export interface ListNode {
   items: Array<Node>;
 }
 
+type FieldType = "string" | "boolean" | "unknown";
+
+/** A field's type; `unknown` keeps the node. A trailing `?` allows it to be absent. */
+export type Field = FieldType | `${FieldType}?`;
+
+export type Shape = Record<string, Field>;
+
+type FieldValue<F> = F extends `${infer T}?`
+  ? FieldValue<T> | undefined
+  : F extends "string"
+    ? string
+    : F extends "boolean"
+      ? boolean
+      : F extends "unknown"
+        ? Node
+        : never;
+
+export type Shaped<S extends Shape> = { [K in keyof S]: FieldValue<S[K]> };
+
 export const FIXTURE = "!fixture";
 export const FACTORY = "!factory";
 
@@ -129,6 +148,39 @@ export class TreeReader {
     const { value } = this.expectScalar(node, `${what} must be true or false`);
     if (typeof value === "boolean") return value;
     return this.fail(this.locate(node), `${what} must be true or false`);
+  }
+
+  /**
+   * The map `node` refers to, with each field checked against `shape`. Fails on
+   * a key `shape` doesn't name, a missing field that isn't optional, or a field
+   * of the wrong type.
+   */
+  expectShape<S extends Shape>(node: Node, what: string, shape: S): Shaped<S> {
+    const map = this.expectMap(node, what);
+    this.expectKeys(map, Object.keys(shape), what);
+
+    const fields: Record<string, unknown> = {};
+    for (const [key, field] of Object.entries(shape)) {
+      const optional = field.endsWith("?");
+      const value = map.entries.get(key);
+      if (value === undefined) {
+        if (!optional) this.fail(map.location, `${what} needs ${key}`);
+        continue;
+      }
+      fields[key] = this.expectField(
+        value,
+        (optional ? field.slice(0, -1) : field) as FieldType,
+        key,
+      );
+    }
+    return fields as Shaped<S>;
+  }
+
+  private expectField(node: Node, type: FieldType, what: string): unknown {
+    if (type === "unknown") return node;
+    return type === "string"
+      ? this.expectString(node, what)
+      : this.expectBoolean(node, what);
   }
 
   /** Fails on the first key of `map` that isn't in `allowed`. */

@@ -6,7 +6,7 @@ import {
   TreeReader,
   YamlTestsError,
   type Location,
-  type MapNode,
+  type Shaped,
 } from "./tree.js";
 
 export type { ModuleRef } from "./expr.js";
@@ -41,18 +41,29 @@ export interface ParsedFile {
   modules: Array<string>;
 }
 
-const INVOCATION = ["runner", "params", "call", "args", "env"];
+const INVOCATION = {
+  runner: "string?",
+  call: "string?",
+  args: "unknown?",
+  params: "unknown?",
+  env: "unknown?",
+} as const;
+const FILE = { ...INVOCATION, fixtures: "unknown?", tests: "unknown" } as const;
+const TEST = {
+  name: "string",
+  ...INVOCATION,
+  verify: "unknown?",
+  skip: "boolean?",
+  only: "boolean?",
+  fails: "boolean?",
+} as const;
 const MODES = ["skip", "only", "fails"] as const;
 const ENV_VALUE = "env values are strings or null; quote it";
 
 /** A file's or a test's own runner or call, inputs and env. */
-interface Invocation {
-  runner?: string;
-  call?: string;
-  args?: Node;
-  params?: Node;
+type Invocation = Omit<Shaped<typeof INVOCATION>, "env"> & {
   env: Record<string, string | null>;
-}
+};
 
 /**
  * Parses a `*.test.yaml` source into tests whose inputs and expectations are
@@ -78,22 +89,15 @@ export function parseYamlTests(source: string, file: string): ParsedFile {
     return parsed;
   };
 
-  const invocation = (map: MapNode, what: string): Invocation => {
-    const string = (key: string) => {
-      const node = map.entries.get(key);
-      return node && reader.expectString(node, key);
-    };
-    const invocation: Invocation = {
-      runner: string("runner"),
-      call: string("call"),
-      args: map.entries.get("args"),
-      params: map.entries.get("params"),
-      env: env(map.entries.get("env")),
-    };
-    if (invocation.runner !== undefined && invocation.call !== undefined) {
-      reader.fail(map.location, `${what} sets both runner and call`);
+  const invocation = (
+    fields: Shaped<typeof INVOCATION>,
+    location: Location,
+    what: string,
+  ): Invocation => {
+    if (fields.runner !== undefined && fields.call !== undefined) {
+      reader.fail(location, `${what} sets both runner and call`);
     }
-    return invocation;
+    return { ...fields, env: env(fields.env) };
   };
 
   const env = (node: Node | undefined): Record<string, string | null> => {
@@ -120,14 +124,10 @@ export function parseYamlTests(source: string, file: string): ParsedFile {
       return { message: target.value };
     }
     if (isMap(target)) {
-      const map = reader.expectMap(node, "throws");
-      reader.expectKeys(map, ["message", "name"], "throws");
-      const expected: ExpectedThrow = {};
-      for (const key of ["message", "name"] as const) {
-        const field = map.entries.get(key);
-        if (field) expected[key] = reader.expectString(field, `throws ${key}`);
-      }
-      return expected;
+      return reader.expectShape(node, "throws", {
+        message: "string?",
+        name: "string?",
+      });
     }
     return reader.fail(
       location,
@@ -168,32 +168,21 @@ export function parseYamlTests(source: string, file: string): ParsedFile {
     );
   };
 
-  const root = reader.expectMap(doc.contents, "the file");
-  reader.expectKeys(root, [...INVOCATION, "fixtures", "tests"], "the file");
+  const root = reader.expectShape(doc.contents, "the file", FILE);
   const exprs = new ExprBuilder(reader, ref);
-  const fixtures = root.entries.get("fixtures");
-  const parsedFixtures = fixtures
-    ? exprs.fixtures(reader.expectMap(fixtures, "fixtures").entries)
+  const parsedFixtures = root.fixtures
+    ? exprs.fixtures(reader.expectMap(root.fixtures, "fixtures").entries)
     : new Map<string, Expr>();
-  const defaults = invocation(root, "the file");
+  const defaults = invocation(root, reader.locate(doc.contents), "the file");
 
   const test = (node: Node): ParsedTest => {
-    const map = reader.expectMap(node, "a test");
-    const { entries, location } = map;
-    reader.expectKeys(
-      map,
-      ["name", ...INVOCATION, "verify", ...MODES],
-      "a test",
-    );
-    const nameNode = entries.get("name");
-    if (!nameNode) return reader.fail(location, "a test needs a name");
-    const name = reader.expectString(nameNode, "name");
-
-    const own = invocation(map, "this test");
+    const fields = reader.expectShape(node, "a test", TEST);
+    const location = reader.locate(node);
+    const own = invocation(fields, location, "this test");
     const inherits = own.runner === undefined && own.call === undefined;
     const { runner, call } = inherits ? defaults : own;
     const input = (key: "args" | "params") =>
-      inherits && !entries.has(key) ? defaults[key] : own[key];
+      inherits && own[key] === undefined ? defaults[key] : own[key];
     const args = input("args");
     const params = input("params");
 
@@ -226,10 +215,7 @@ export function parseYamlTests(source: string, file: string): ParsedFile {
       return reader.fail(location, "this test has neither a runner nor a call");
     }
 
-    const modes = MODES.filter((mode) => {
-      const flag = entries.get(mode);
-      return flag !== undefined && reader.expectBoolean(flag, mode);
-    });
+    const modes = MODES.filter((mode) => fields[mode]);
     if (modes.length > 1) {
       return reader.fail(
         location,
@@ -237,22 +223,19 @@ export function parseYamlTests(source: string, file: string): ParsedFile {
       );
     }
 
-    const verify = entries.get("verify");
     return {
-      name,
+      name: fields.name,
       location,
       mode: modes[0] ?? "run",
       env: { ...defaults.env, ...own.env },
       runner: parsedRunner,
-      verify: verify
-        ? reader.expectList(verify, "verify").items.map(verifier)
+      verify: fields.verify
+        ? reader.expectList(fields.verify, "verify").items.map(verifier)
         : [],
     };
   };
 
-  const testsNode = root.entries.get("tests");
-  if (!testsNode) return reader.fail(root.location, "the file needs tests");
-  const tests = reader.expectList(testsNode, "tests");
+  const tests = reader.expectList(root.tests, "tests");
   if (tests.items.length === 0) {
     return reader.fail(tests.location, "tests must not be empty");
   }

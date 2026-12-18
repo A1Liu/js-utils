@@ -81,6 +81,60 @@ describe("TreeReader", () => {
     expect(() => reader.decompose(at(root, "a"))).toThrow(message);
   });
 
+  it("reads a map into the fields its shape names", () => {
+    const { reader, root } = read("a: { name: x, flag: true, rest: [1] }\n");
+
+    const shaped: {
+      name: string;
+      flag: boolean | undefined;
+      missing: string | undefined;
+      rest: Node;
+    } = reader.expectShape(at(root, "a"), "a", {
+      name: "string",
+      flag: "boolean?",
+      missing: "string?",
+      rest: "unknown",
+    });
+
+    expect(shaped).toMatchObject({ name: "x", flag: true });
+    expect(shaped.missing).toBeUndefined();
+    expect(reader.expectList(shaped.rest, "rest").items).toHaveLength(1);
+  });
+
+  it.each([
+    [
+      "a missing field",
+      "a: { }",
+      { name: "string" },
+      /x\.yaml:1:4: a needs name/,
+    ],
+    [
+      "an unknown key",
+      "a: { name: x, extra: 1 }",
+      { name: "string" },
+      /a has an unknown key extra/,
+    ],
+    [
+      "a wrong type",
+      "a: { flag: yes }",
+      { flag: "boolean" },
+      /x\.yaml:1:12: flag must be true or false/,
+    ],
+    [
+      "null where it isn't allowed",
+      "a: { name: ~ }",
+      { name: "string" },
+      /name must be a string/,
+    ],
+    ["a scalar", "a: 1", { name: "string" }, /expected a map or a list/],
+  ] as const)("expectShape fails on %s", (_, source, shape, message) => {
+    const { reader, root } = read(source);
+
+    expect(() => reader.expectShape(at(root, "a"), "a", shape)).toThrow(
+      message,
+    );
+  });
+
   it("names the unknown key and where it is", () => {
     const { reader, root } = read("a: 1\nb: 2\n");
 

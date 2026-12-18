@@ -29,8 +29,7 @@ export interface ListNode {
   items: Array<Node>;
 }
 
-type ScalarType = "string" | "boolean";
-type FieldType = ScalarType | `${ScalarType} | null` | "unknown";
+type FieldType = "string" | "boolean" | "unknown";
 
 /** A field's type; `unknown` keeps the node. A trailing `?` allows it to be absent. */
 export type Field = FieldType | `${FieldType}?`;
@@ -43,11 +42,9 @@ type FieldValue<F> = F extends `${infer T}?`
     ? string
     : F extends "boolean"
       ? boolean
-      : F extends `${infer T} | null`
-        ? FieldValue<T> | null
-        : F extends "unknown"
-          ? Node
-          : never;
+      : F extends "unknown"
+        ? Node
+        : never;
 
 export type Shaped<S extends Shape> = { [K in keyof S]: FieldValue<S[K]> };
 
@@ -181,12 +178,7 @@ export class TreeReader {
 
   private expectField(node: Node, type: FieldType, what: string): unknown {
     if (type === "unknown") return node;
-    const [scalar, nullable] = type.split(" | ");
-    if (nullable) {
-      const { node: target } = this.resolve(node);
-      if (isScalar(target) && target.value === null) return null;
-    }
-    return scalar === "string"
+    return type === "string"
       ? this.expectString(node, what)
       : this.expectBoolean(node, what);
   }

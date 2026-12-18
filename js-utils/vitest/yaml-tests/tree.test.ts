@@ -82,25 +82,21 @@ describe("TreeReader", () => {
   });
 
   it("reads a map into the fields its shape names", () => {
-    const { reader, root } = read(
-      "a: { name: x, flag: true, note: ~, rest: [1] }\n",
-    );
+    const { reader, root } = read("a: { name: x, flag: true, rest: [1] }\n");
 
     const shaped: {
       name: string;
       flag: boolean | undefined;
-      note: string | null;
-      missing: string | null | undefined;
+      missing: string | undefined;
       rest: Node;
     } = reader.expectShape(at(root, "a"), "a", {
       name: "string",
       flag: "boolean?",
-      note: "string | null",
-      missing: "string | null?",
+      missing: "string?",
       rest: "unknown",
     });
 
-    expect(shaped).toMatchObject({ name: "x", flag: true, note: null });
+    expect(shaped).toMatchObject({ name: "x", flag: true });
     expect(shaped.missing).toBeUndefined();
     expect(reader.expectList(shaped.rest, "rest").items).toHaveLength(1);
   });

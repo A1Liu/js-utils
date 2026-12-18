@@ -1,12 +1,5 @@
-// A `*.test.yaml` file's inputs and expectations as expressions, which the
-// runtime evaluates per test. YAML aliases become `ExprAlias`es that share
-// their target, `!fixture name` an `ExprFixture` the runtime looks up, and a
-// `!factory` inside `fixtures` an `ExprFactory`.
-
 import { isAlias, isMap, isScalar, isSeq, type Node, type YAMLMap } from "yaml";
 import { FACTORY, FIXTURE, type Location, type TreeReader } from "./tree.js";
-
-export type { Location } from "./tree.js";
 
 /** `path#export`; the export defaults to `default`. */
 export interface ModuleRef {
@@ -183,7 +176,7 @@ export class ExprBuilder {
 }
 
 /** Follows aliases to what they name. */
-export function deref(expr: Expr): Expr {
+function deref(expr: Expr): Expr {
   while (expr.kind === "alias") expr = expr.target;
   return expr;
 }

@@ -1,4 +1,4 @@
-// A vitest plugin that runs `*.test.yaml` files as test files.
+// Usage:
 //
 //   // vitest.config.ts
 //   plugins: [yamlTests()],
@@ -32,7 +32,7 @@ export { YamlTestsError } from "./parse.js";
 export type * from "./types.js";
 
 export interface YamlTestsOptions {
-  /** Which files to compile. Defaults to `*.test.yaml` and `*.test.yml`. */
+  /** Which files to transform. Defaults to `*.test.yaml` and `*.test.yml`. */
   include?: RegExp;
 }
 

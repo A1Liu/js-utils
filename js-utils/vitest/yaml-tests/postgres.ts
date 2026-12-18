@@ -1,4 +1,4 @@
-// Postgres helpers for YAML tests. Connections use DATABASE_URL.
+// Usage:
 //
 //   fixtures:
 //     db: !factory

@@ -4,9 +4,10 @@ import {
   LineCounter,
   parseDocument,
   type Document,
+  type Node,
 } from "yaml";
 import { z } from "zod";
-import { fixtureTag, resolveFixtures } from "./fixtures.js";
+import { factoryTag, fixtureTag, resolveFixtures } from "./fixtures.js";
 
 /** `path#export`; the export defaults to `default`. */
 export interface ModuleRef {
@@ -136,14 +137,35 @@ export function compileYamlTests(source: string, file: string): CompiledFile {
   const doc = parseDocument(source, {
     merge: true,
     lineCounter,
-    customTags: [fixtureTag],
+    customTags: [fixtureTag, factoryTag],
   });
   if (doc.errors.length > 0) {
     throw new YamlTestsError(`${file}: ${doc.errors[0].message}`);
   }
-  resolveFixtures(doc, (node, message) => {
-    const { line, col } = lineCounter.linePos(node.range?.[0] ?? 0);
-    throw new YamlTestsError(`${file}:${line}:${col}: ${message}`);
+
+  const modules = new Set<string>();
+  const ref = (text: string): ModuleRef => {
+    const parsed = parseRef(text);
+    modules.add(parsed.module);
+    return parsed;
+  };
+  const position = (node: Node): Location | undefined => {
+    if (node.range === undefined || node.range === null) return undefined;
+    const { line, col } = lineCounter.linePos(node.range[0]);
+    return { line, column: col };
+  };
+
+  resolveFixtures(doc, {
+    ref,
+    locate: position,
+    fail: (node, message) => {
+      const at = position(node);
+      throw new YamlTestsError(
+        at
+          ? `${file}:${at.line}:${at.column}: ${message}`
+          : `${file}: ${message}`,
+      );
+    },
   });
 
   const parsed = FileSchema.safeParse(doc.toJS());
@@ -153,13 +175,6 @@ export function compileYamlTests(source: string, file: string): CompiledFile {
       .join("\n");
     throw new YamlTestsError(`${file} is malformed:\n${issues}`);
   }
-
-  const modules = new Set<string>();
-  const ref = (text: string): ModuleRef => {
-    const parsed = parseRef(text);
-    modules.add(parsed.module);
-    return parsed;
-  };
 
   const { tests, ...defaults } = parsed.data;
   const ensureOneOf = (

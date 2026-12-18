@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { Future, all, allSettled, timePromise } from "../js-utils/async.js";
+import { Future, all, allSettled, timePromise } from "@a1liu/js-utils/async";
 
 describe("Future", () => {
   it("starts pending with no value", () => {

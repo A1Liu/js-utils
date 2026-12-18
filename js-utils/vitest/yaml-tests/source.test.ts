@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { toSource } from "../../../js-utils/vitest/yaml-tests/source";
+import { toSource } from "./source.js";
 
 const roundTrip = (value: unknown): unknown =>
   new Function(`return ${toSource(value)};`)();

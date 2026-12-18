@@ -2,7 +2,7 @@ import type {
   Runner,
   Verifier,
   VerifyContext,
-} from "../../../js-utils/vitest/yaml-tests";
+} from "@a1liu/js-utils/vitest/yaml-tests";
 
 interface Params {
   deposits: Array<number>;

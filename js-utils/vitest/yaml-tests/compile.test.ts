@@ -1,9 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  compileYamlTests,
-  parseRef,
-  YamlTestsError,
-} from "../../../js-utils/vitest/yaml-tests/compile";
+import { compileYamlTests, parseRef, YamlTestsError } from "./compile.js";
 
 const compile = (source: string) => compileYamlTests(source, "x.test.yaml");
 

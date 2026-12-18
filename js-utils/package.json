@@ -5,7 +5,9 @@
   "repository": "https://github.com/A1Liu/js-utils",
   "scripts": {
     "build": "tsc",
-    "ts-check": "tsc",
+    "ts-check": "tsc && tsc -p tsconfig.test.json",
+    "test": "vitest run",
+    "watch": "tsc --watch",
     "prepack": "cp ../README.md ../LICENSE ."
   },
   "publishConfig": {

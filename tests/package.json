@@ -1,0 +1,21 @@
+{
+  "name": "tests",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "ts-check": "tsc",
+    "test": "vitest run",
+    "watch": "vitest"
+  },
+  "devDependencies": {
+    "@a1liu/js-utils": "workspace:*",
+    "@rolldown/binding-darwin-arm64": "^1.1.1",
+    "@types/pg": "^8.11.0",
+    "pg": "^8.13.0",
+    "rolldown": "1.0.3",
+    "typescript": "^5.7.3",
+    "vite": "^8.0.16",
+    "vitest": "^4.1.8",
+    "zod": "^3.22.4"
+  }
+}

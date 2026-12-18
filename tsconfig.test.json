@@ -1,9 +1,0 @@
-{
-  "extends": "./tsconfig.base.json",
-  "compilerOptions": {
-    "tsBuildInfoFile": "./node_modules/.cache/tsconfig.test.tsbuildinfo"
-  },
-
-  "include": ["test/**/*.ts"],
-  "exclude": ["node_modules"]
-}

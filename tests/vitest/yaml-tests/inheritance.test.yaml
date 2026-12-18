@@ -1,0 +1,17 @@
+runner: ./values.ts#echo
+params: { a: 1 }
+tests:
+  - name: inherits the file's params
+    verify:
+      - equal: { a: 1 }
+
+  - name: an explicit null is the test's own params
+    params: ~
+    verify:
+      - equal: null
+
+  - name: a test's call overrides the file's runner
+    call: ./math.ts#add
+    args: [1, 2]
+    verify:
+      - equal: 3

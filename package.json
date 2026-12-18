@@ -7,7 +7,7 @@
     "lint": "prettier --check .",
     "ts-check": "pnpm -r ts-check",
     "build": "pnpm --filter @a1liu/js-utils build",
-    "test": "pnpm build && pnpm --filter tests test",
+    "test": "pnpm build && pnpm -r test",
     "test:watch": "pnpm build && pnpm -r --parallel watch",
     "release": "scripts/release.sh"
   },

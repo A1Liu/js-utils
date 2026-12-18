@@ -68,7 +68,7 @@ export function yamlTests(options: YamlTestsOptions = {}): YamlTestsPlugin {
         code: [
           `import { defineYamlTests } from ${JSON.stringify(runtime)};`,
           ...imports,
-          `defineYamlTests(${JSON.stringify(id)}, ${JSON.stringify(source)}, { ${moduleMap} });`,
+          `defineYamlTests(${JSON.stringify(id)}, { ${moduleMap} });`,
         ].join("\n"),
         map: null,
       };

@@ -1,7 +1,8 @@
-// What a compiled `*.test.yaml` module calls to register its tests. It parses
-// the YAML itself, as the plugin did, so values keep their exact types and
+// What a compiled `*.test.yaml` module calls to register its tests. It reads
+// and parses the YAML file itself, as the plugin did, so values keep their exact types and
 // failures can point at YAML lines.
 
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { inspect } from "node:util";
 import { test, type TestContext } from "vitest";
@@ -18,11 +19,8 @@ import type { RunOutcome, VerifyContext, YamlTestContext } from "./types.js";
 
 type Modules = Record<string, Record<string, unknown>>;
 
-export function defineYamlTests(
-  file: string,
-  source: string,
-  modules: Modules,
-): void {
+export function defineYamlTests(file: string, modules: Modules): void {
+  const source = readFileSync(file, "utf8");
   for (const spec of compileYamlTests(source, file).tests) {
     const register =
       spec.mode === "run" ? test.sequential : test.sequential[spec.mode];

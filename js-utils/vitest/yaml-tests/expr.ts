@@ -1,7 +1,7 @@
 // A `*.test.yaml` file's inputs and expectations as expressions, which the
-// runtime evaluates per test. YAML aliases and `!fixture name` become
-// `ExprAlias`es that share their target, and a `!factory` inside `fixtures`
-// becomes an `ExprFactory`.
+// runtime evaluates per test. YAML aliases become `ExprAlias`es that share
+// their target, `!fixture name` an `ExprFixture` the runtime looks up, and a
+// `!factory` inside `fixtures` an `ExprFactory`.
 
 import { isAlias, isMap, isScalar, isSeq, type Node, type YAMLMap } from "yaml";
 import { FACTORY, FIXTURE, type Location, type TreeReader } from "./tree.js";
@@ -32,10 +32,17 @@ export interface ExprArray {
   location: Location;
 }
 
-/** A YAML alias or `!fixture name`. `location` is the reference's own. */
+/** A YAML alias. `location` is the alias's own. */
 export interface ExprAlias {
   kind: "alias";
   target: Expr;
+  location: Location;
+}
+
+/** `!fixture name`, resolved by the runtime. */
+export interface ExprFixture {
+  kind: "fixture";
+  name: string;
   location: Location;
 }
 
@@ -43,49 +50,40 @@ export interface ExprAlias {
 export interface ExprFactory {
   kind: "factory";
   func: ModuleRef;
-  args: ExprArray;
+  args: Expr;
   location: Location;
 }
 
-export type Expr = ExprValue | ExprMap | ExprArray | ExprAlias | ExprFactory;
+export type Expr =
+  | ExprValue
+  | ExprMap
+  | ExprArray
+  | ExprAlias
+  | ExprFixture
+  | ExprFactory;
 
 /** Builds expressions from nodes, sharing one expression per node. */
 export class ExprBuilder {
   private readonly built = new Map<Node, Expr>();
   private readonly building = new Set<Node>();
-  private readonly fixtures = new Map<string, Expr>();
 
-  /** `definitions` holds the `fixtures` map's entries, by name. */
   constructor(
     private readonly reader: TreeReader,
     private readonly ref: (text: string) => ModuleRef,
-    private readonly definitions: Map<string, Node>,
   ) {}
 
-  /**
-   * Builds every fixture in file order, so a fixture can use the ones above it
-   * and a broken one fails even if no test uses it.
-   */
-  buildFixtures(): void {
-    for (const [name, definition] of this.definitions) {
-      this.fixtures.set(name, this.node(definition, true));
-    }
+  /** The `fixtures` map's entries in file order, the only place factories go. */
+  fixtures(
+    definitions: Map<string, Node>,
+  ): Array<{ name: string; expr: Expr }> {
+    return [...definitions].map(([name, definition]) => ({
+      name,
+      expr: this.node(definition, true),
+    }));
   }
 
   build(node: Node): Expr {
     return this.node(node, false);
-  }
-
-  private fixture(name: string, location: Location): Expr {
-    const expr = this.fixtures.get(name);
-    if (expr) return expr;
-    if (this.definitions.has(name)) {
-      return this.reader.fail(
-        location,
-        `fixture ${name} isn't defined yet; a fixture can only use fixtures above it`,
-      );
-    }
-    return this.reader.fail(location, `no fixture named ${name}`);
   }
 
   private node(node: Node, inFixtures: boolean): Expr {
@@ -108,8 +106,7 @@ export class ExprBuilder {
       if (!isScalar(node) || typeof node.value !== "string") {
         return reader.fail(location, `${FIXTURE} takes a fixture name`);
       }
-      const target = this.fixture(node.value, location);
-      expr = { kind: "alias", target, location };
+      expr = { kind: "fixture", name: node.value, location };
     } else if (node.tag === FACTORY) {
       expr = this.factory(node, inFixtures);
     } else if (isMap(node)) {
@@ -174,14 +171,15 @@ export class ExprBuilder {
       return reader.fail(location, `${FACTORY} needs call: path#export`);
     const func = this.ref(reader.expectString(call, `${FACTORY} call`));
 
-    const argsNode = fields.get("args");
-    const args: Expr = argsNode
-      ? deref(this.node(argsNode, true))
-      : { kind: "array", items: [], location };
-    if (args.kind !== "array") {
-      return reader.fail(args.location, `${FACTORY} args must be a list`);
-    }
-    return { kind: "factory", func, args, location };
+    const args = fields.get("args");
+    return {
+      kind: "factory",
+      func,
+      args: args
+        ? this.node(args, true)
+        : { kind: "array", items: [], location },
+      location,
+    };
   }
 }
 
@@ -189,22 +187,4 @@ export class ExprBuilder {
 export function deref(expr: Expr): Expr {
   while (expr.kind === "alias") expr = expr.target;
   return expr;
-}
-
-/** `expr` as plain data, leaving factories as they are. */
-export function staticValue(expr: Expr): unknown {
-  switch (expr.kind) {
-    case "value":
-      return expr.value;
-    case "map":
-      return Object.fromEntries(
-        [...expr.entries].map(([key, value]) => [key, staticValue(value)]),
-      );
-    case "array":
-      return expr.items.map(staticValue);
-    case "alias":
-      return staticValue(expr.target);
-    case "factory":
-      return expr;
-  }
 }

@@ -1,5 +1,5 @@
 import { isMap, isScalar, LineCounter, parseDocument, type Node } from "yaml";
-import { deref, ExprBuilder, type Expr, type ModuleRef } from "./expr.js";
+import { ExprBuilder, type Expr, type ModuleRef } from "./expr.js";
 import {
   factoryTag,
   fixtureTag,
@@ -35,6 +35,8 @@ export interface ParsedTest {
 }
 
 export interface ParsedFile {
+  /** In file order; each one can use the fixtures above it. */
+  fixtures: Array<{ name: string; expr: Expr }>;
   tests: Array<ParsedTest>;
   /** Every module the tests reference, in first-use order. */
   modules: Array<string>;
@@ -169,13 +171,11 @@ export function parseYamlTests(source: string, file: string): ParsedFile {
 
   const root = reader.expectMap(doc.contents, "the file");
   reader.expectKeys(root, [...INVOCATION, "fixtures", "tests"], "the file");
+  const exprs = new ExprBuilder(reader, ref);
   const fixtures = root.entries.get("fixtures");
-  const exprs = new ExprBuilder(
-    reader,
-    ref,
-    fixtures ? reader.expectMap(fixtures, "fixtures").entries : new Map(),
-  );
-  exprs.buildFixtures();
+  const parsedFixtures = fixtures
+    ? exprs.fixtures(reader.expectMap(fixtures, "fixtures").entries)
+    : [];
   const defaults = invocation(root, "the file");
 
   const test = (node: Node): ParsedTest => {
@@ -218,13 +218,11 @@ export function parseYamlTests(source: string, file: string): ParsedFile {
           "this test uses call, so it takes args, not params",
         );
       }
-      const argsExpr: Expr = args
-        ? exprs.build(args)
-        : { kind: "array", items: [], location };
-      if (deref(argsExpr).kind !== "array") {
-        return reader.fail(argsExpr.location, "args must be a list");
-      }
-      parsedRunner = { kind: "call", ref: ref(call), args: argsExpr };
+      parsedRunner = {
+        kind: "call",
+        ref: ref(call),
+        args: args ? exprs.build(args) : { kind: "array", items: [], location },
+      };
     } else {
       return reader.fail(location, "this test has neither a runner nor a call");
     }
@@ -259,7 +257,11 @@ export function parseYamlTests(source: string, file: string): ParsedFile {
   if (tests.items.length === 0) {
     return reader.fail(tests.location, "tests must not be empty");
   }
-  return { tests: tests.items.map(test), modules: [...modules] };
+  return {
+    fixtures: parsedFixtures,
+    tests: tests.items.map(test),
+    modules: [...modules],
+  };
 }
 
 /**

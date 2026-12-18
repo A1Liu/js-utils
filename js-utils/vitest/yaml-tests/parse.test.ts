@@ -1,21 +1,25 @@
 import { describe, expect, it } from "vitest";
-import { staticValue } from "./expr.js";
 import {
   parseRef,
   parseYamlTests,
   YamlTestsError,
   type ParsedTest,
 } from "./parse.js";
+import { evaluate } from "./runtime.js";
 
 const parse = (source: string) => parseYamlTests(source, "x.test.yaml");
 
-const inputOf = ({ runner }: ParsedTest): unknown => {
+const inputOf = async ({ runner }: ParsedTest): Promise<unknown> => {
   const input = runner.kind === "call" ? runner.args : runner.params;
-  return input && staticValue(input);
+  const env = {
+    file: "x.test.yaml",
+    factory: () => Promise.reject(new Error("unexpected factory")),
+  };
+  return input && evaluate(input, new Map(), env);
 };
 
 describe("parseYamlTests", () => {
-  it("lists each module once, in first-use order", () => {
+  it("lists each module once, in first-use order", async () => {
     const { modules, tests } = parse(`
 call: ./a.ts#f
 tests:
@@ -31,7 +35,7 @@ tests:
       kind: "call",
       ref: { module: "./a.ts", export: "g" },
     });
-    expect(inputOf(tests[1])).toEqual([]);
+    expect(await inputOf(tests[1])).toEqual([]);
     expect(tests[0].verify).toMatchObject([
       {
         kind: "custom",
@@ -86,7 +90,7 @@ tests:
     expect(tests[0].verify[0].location).toEqual({ line: 5, column: 20 });
   });
 
-  it("treats an explicit null as the test's own params", () => {
+  it("treats an explicit null as the test's own params", async () => {
     const { tests } = parse(`
 runner: ./h.ts
 params: { a: 1 }
@@ -96,7 +100,7 @@ tests:
 `);
 
     expect(tests[0].runner.kind).toBe("runner");
-    expect(inputOf(tests[0])).toBeNull();
+    expect(await inputOf(tests[0])).toBeNull();
   });
 
   it.each([

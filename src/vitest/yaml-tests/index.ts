@@ -22,7 +22,6 @@
 import { extname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { compileYamlTests } from "./compile.js";
-import { toSource } from "./source.js";
 
 export { YamlTestsError } from "./compile.js";
 export type * from "./types.js";
@@ -56,7 +55,7 @@ export function yamlTests(options: YamlTestsOptions = {}): YamlTestsPlugin {
     transform(source, id) {
       if (id.includes("?") || !include.test(id)) return;
 
-      const { tests, modules } = compileYamlTests(source, id);
+      const { modules } = compileYamlTests(source, id);
       const imports = modules.map(
         (module, index) =>
           `import * as m${index} from ${JSON.stringify(module)};`,
@@ -69,7 +68,7 @@ export function yamlTests(options: YamlTestsOptions = {}): YamlTestsPlugin {
         code: [
           `import { defineYamlTests } from ${JSON.stringify(runtime)};`,
           ...imports,
-          `defineYamlTests(${JSON.stringify(id)}, ${toSource({ tests })}, { ${moduleMap} });`,
+          `defineYamlTests(${JSON.stringify(id)}, ${JSON.stringify(source)}, { ${moduleMap} });`,
         ].join("\n"),
         map: null,
       };

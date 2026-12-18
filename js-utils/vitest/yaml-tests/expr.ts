@@ -54,19 +54,21 @@ export class ExprBuilder {
   private readonly built = new Map<Node, Expr>();
   private readonly building = new Set<Node>();
   private readonly fixtures = new Map<string, Expr>();
-  private readonly resolving: Array<string> = [];
 
-  /** `fixtures` holds the `fixtures` map's definitions, by name. */
+  /** `definitions` holds the `fixtures` map's entries, by name. */
   constructor(
     private readonly reader: TreeReader,
     private readonly ref: (text: string) => ModuleRef,
     private readonly definitions: Map<string, Node>,
   ) {}
 
-  /** Builds every fixture, so a broken one fails even if no test uses it. */
+  /**
+   * Builds every fixture in file order, so a fixture can use the ones above it
+   * and a broken one fails even if no test uses it.
+   */
   buildFixtures(): void {
     for (const [name, definition] of this.definitions) {
-      this.fixture(name, this.reader.locate(definition));
+      this.fixtures.set(name, this.node(definition, true));
     }
   }
 
@@ -75,23 +77,15 @@ export class ExprBuilder {
   }
 
   private fixture(name: string, location: Location): Expr {
-    const done = this.fixtures.get(name);
-    if (done) return done;
-    if (this.resolving.includes(name)) {
+    const expr = this.fixtures.get(name);
+    if (expr) return expr;
+    if (this.definitions.has(name)) {
       return this.reader.fail(
         location,
-        `fixtures form a cycle: ${[...this.resolving, name].join(" -> ")}`,
+        `fixture ${name} isn't defined yet; a fixture can only use fixtures above it`,
       );
     }
-
-    this.resolving.push(name);
-    const definition = this.definitions.get(name);
-    if (!definition)
-      return this.reader.fail(location, `no fixture named ${name}`);
-    const expr = this.node(definition, true);
-    this.resolving.pop();
-    this.fixtures.set(name, expr);
-    return expr;
+    return this.reader.fail(location, `no fixture named ${name}`);
   }
 
   private node(node: Node, inFixtures: boolean): Expr {

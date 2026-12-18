@@ -158,6 +158,16 @@ tests:
       "call: ./m.ts\ntests: [{ name: a, verify: [{ equal: 1, extra: 2 }] }]",
       /a verifier is one of/,
     ],
+    [
+      "tests that aren't a list",
+      "call: ./m.ts\ntests: { name: a }",
+      /x\.test\.yaml:2:8: tests must be a list/,
+    ],
+    [
+      "a throws with an unknown key",
+      "call: ./m.ts\ntests: [{ name: a, verify: [{ throws: { code: 1 } }] }]",
+      /throws has an unknown key code/,
+    ],
   ])("rejects %s", (_, source, message) => {
     expect(() => parse(source)).toThrow(YamlTestsError);
     expect(() => parse(source)).toThrow(message);

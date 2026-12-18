@@ -88,24 +88,17 @@ tests:
     ]);
   });
 
-  it("locates a verifier that comes from a fixture at its use", () => {
+  it("merges fixtures into maps inside expressions", () => {
     const { tests } = parse(`
 call: ./m.ts
 fixtures:
-  check: { equal: 1 }
+  base: { a: 1, b: 1 }
 tests:
   - name: a
-    verify:
-      - !fixture check
+    args: [{ <<: !fixture base, b: 2 }]
 `);
 
-    const [verifier] = tests[0].verify;
-
-    expect(verifier).toMatchObject({
-      kind: "equal",
-      location: { line: 8, column: 18 },
-    });
-    expect(verifier.kind === "equal" && staticValue(verifier.expected)).toBe(1);
+    expect(argsOf(tests[0]).map(staticValue)).toEqual([{ a: 1, b: 2 }]);
   });
 
   it("turns a !factory into one call shared by every reference", () => {
@@ -189,6 +182,16 @@ tests:
       "a factory with an unknown key",
       "call: ./m.ts\nfixtures:\n  f: !factory { call: ./f.ts, params: 1 }\ntests: [{ name: t, args: [!fixture f] }]",
       /!factory takes only call and args/,
+    ],
+    [
+      "a fixture as a whole verifier",
+      "call: ./m.ts\nfixtures:\n  check: { equal: 1 }\ntests: [{ name: a, verify: [!fixture check] }]",
+      /x\.test\.yaml:4:38: !fixture only works in args, params, expectations and fixtures/,
+    ],
+    [
+      "a fixture as a call",
+      "fixtures:\n  fn: ./m.ts\ncall: !fixture fn\ntests: [{ name: a }]",
+      /!fixture only works in/,
     ],
   ])("rejects %s", (_, source, message) => {
     expect(() => parse(source)).toThrow(YamlTestsError);

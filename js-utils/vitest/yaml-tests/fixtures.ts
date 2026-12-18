@@ -41,7 +41,10 @@ export class FactoryCall {
 }
 
 const FactorySchema = z
-  .object({ call: z.string().min(1), args: z.array(z.unknown()).optional() })
+  .object({
+    call: z.string().min(1),
+    args: z.array(z.unknown()).optional(),
+  })
   .strict();
 
 export interface FixtureHooks {

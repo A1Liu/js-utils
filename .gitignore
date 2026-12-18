@@ -9,3 +9,6 @@
 /js-utils/LICENSE
 
 /.claude/settings.local.json
+
+.env.*
+!/.env.example

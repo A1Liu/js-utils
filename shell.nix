@@ -9,6 +9,7 @@ pkgs.mkShellNoCC {
   packages = with pkgs; [
     # Tools
     typescript-language-server
+    prettier
 
     # Programming Languages
     nodejs_22

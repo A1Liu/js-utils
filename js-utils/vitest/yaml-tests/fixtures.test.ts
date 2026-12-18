@@ -1,17 +1,21 @@
 import { describe, expect, it } from "vitest";
 import type { Expr, ExprFactory } from "./expr.js";
 import { parseYamlTests, YamlTestsError, type ParsedTest } from "./parse.js";
-import { evaluate, scopeOf, type Env, type Scope } from "./runtime.js";
+import { evaluate, type Env } from "./runtime.js";
 
 const parse = (source: string) => parseYamlTests(source, "x.test.yaml");
 
 /** Parses `source` to evaluate with its fixtures; a factory stands in for its instance. */
 const load = (source: string) => {
   const parsed = parse(source);
-  const scope = scopeOf(parsed.fixtures);
-  const env: Env = { file: "x.test.yaml", factory: async (expr) => expr };
-  const value = (expr: Expr, at: Scope = scope) => evaluate(expr, at, env);
-  return { ...parsed, scope, value };
+  const env: Env = {
+    file: "x.test.yaml",
+    fixtures: parsed.fixtures,
+    factory: async (expr) => expr,
+  };
+  const value = (expr: Expr, inFixture = false) =>
+    evaluate(expr, env, inFixture);
+  return { ...parsed, value };
 };
 
 const argsOf = ({ runner }: ParsedTest): Expr => {
@@ -67,56 +71,54 @@ tests:
     expect(a).not.toBe(b);
   });
 
-  it("resolves fixtures that use fixtures above them", async () => {
-    const { tests, value } = load(`
-call: ./m.ts
-fixtures:
-  user: { name: a }
-  team: { lead: !fixture user }
-tests:
-  - name: a
-    args: [!fixture team]
-`);
-
-    expect(await value(argsOf(tests[0]))).toEqual([{ lead: { name: "a" } }]);
-  });
-
   it.each([
     [
       "an unknown fixture",
       "call: ./m.ts\ntests:\n  - name: a\n    args: [!fixture nope]",
-      "nope",
+      "no fixture named nope",
       "x.test.yaml:4:21",
     ],
     [
-      "a fixture that uses one below it",
-      "call: ./m.ts\nfixtures:\n  team: { lead: !fixture user }\n  user: { name: a }\ntests: [{ name: t, args: [!fixture team] }]",
-      "user",
-      "x.test.yaml:3:26",
+      "a fixture that uses another",
+      "call: ./m.ts\nfixtures:\n  user: { name: a }\n  team: { lead: !fixture user }\ntests: [{ name: t, args: [!fixture team] }]",
+      "a fixture can't use other fixtures",
+      "x.test.yaml:4:26",
     ],
-    [
-      "a fixture that uses itself",
-      "call: ./m.ts\nfixtures:\n  a: [!fixture a]\ntests: [{ name: t, args: [!fixture a] }]",
-      "a",
-      "x.test.yaml:3:16",
-    ],
-  ])("fails to evaluate %s, at the reference", async (_, source, name, at) => {
-    const { tests, value } = load(source);
-    const error = await value(argsOf(tests[0])).catch((error: Error) => error);
+  ])(
+    "fails to evaluate %s, at the reference",
+    async (_, source, message, at) => {
+      const { tests, value } = load(source);
+      const error = await value(argsOf(tests[0])).catch(
+        (error: Error) => error,
+      );
 
-    expect(error).toBeInstanceOf(Error);
-    expect((error as Error).message).toBe(`no fixture named ${name} in scope`);
-    expect((error as Error).stack).toContain(at);
-  });
+      expect(error).toBeInstanceOf(Error);
+      expect((error as Error).message).toBe(message);
+      expect((error as Error).stack).toContain(at);
+    },
+  );
 
-  it("calls each factory with args from its own scope", async () => {
-    const { tests, modules, scope, value } = load(`
+  it("evaluates only the fixtures a test references", async () => {
+    const { tests, value } = load(`
 call: ./m.ts
 fixtures:
-  name: main
+  used: 1
+  broken: { lead: !fixture used }
+tests:
+  - name: a
+    args: [!fixture used]
+`);
+
+    expect(await value(argsOf(tests[0]))).toEqual([1]);
+  });
+
+  it("shares one factory between references", async () => {
+    const { tests, modules, value } = load(`
+call: ./m.ts
+fixtures:
   db: !factory
     call: ./db.ts#open
-    args: [!fixture name]
+    args: [main]
 tests:
   - name: a
     args: [!fixture db, { db: !fixture db }]
@@ -129,36 +131,31 @@ tests:
     expect(factory).toMatchObject({
       kind: "factory",
       func: { module: "./db.ts", export: "open" },
-      location: { line: 6, column: 5 },
+      location: { line: 5, column: 5 },
     });
     expect(nested.db).toBe(factory);
-    expect(await value(factory.args, scope.get("db")!.scope)).toEqual(["main"]);
+    expect(await value(factory.args, true)).toEqual(["main"]);
     expect(modules).toEqual(["./db.ts", "./m.ts"]);
   });
 
-  it("passes factories to factories", async () => {
-    const { tests, scope, value } = load(`
+  it("passes factories written inline to factories", async () => {
+    const { tests, value } = load(`
 call: ./m.ts
 fixtures:
-  conn: !factory { call: ./db.ts#connect }
   db: !factory
     call: ./db.ts#open
-    args: [!fixture conn, !factory { call: ./db.ts#log }]
+    args: [!factory { call: ./db.ts#connect }]
 tests:
   - name: a
     args: [!fixture db]
 `);
     const [db] = (await value(argsOf(tests[0]))) as [ExprFactory];
-    const [conn, log] = (await value(
-      db.args,
-      scope.get("db")!.scope,
-    )) as Array<ExprFactory>;
+    const [conn] = (await value(db.args, true)) as Array<ExprFactory>;
 
     expect(conn).toMatchObject({
       kind: "factory",
       func: { export: "connect" },
     });
-    expect(log).toMatchObject({ kind: "factory", func: { export: "log" } });
   });
 
   it.each([

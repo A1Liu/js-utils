@@ -72,14 +72,13 @@ export class ExprBuilder {
     private readonly ref: (text: string) => ModuleRef,
   ) {}
 
-  /** The `fixtures` map's entries in file order, the only place factories go. */
-  fixtures(
-    definitions: Map<string, Node>,
-  ): Array<{ name: string; expr: Expr }> {
-    return [...definitions].map(([name, definition]) => ({
-      name,
-      expr: this.node(definition, true),
-    }));
+  /** The `fixtures` map's entries, the only place factories go. */
+  fixtures(definitions: Map<string, Node>): Map<string, Expr> {
+    const fixtures = new Map<string, Expr>();
+    for (const [name, definition] of definitions) {
+      fixtures.set(name, this.node(definition, true));
+    }
+    return fixtures;
   }
 
   build(node: Node): Expr {

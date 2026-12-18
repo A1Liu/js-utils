@@ -22,12 +22,11 @@ type Modules = Record<string, Record<string, unknown>>;
 
 export function defineYamlTests(file: string, modules: Modules): void {
   const { fixtures, tests } = parseYamlTests(readFileSync(file, "utf8"), file);
-  const scope = scopeOf(fixtures);
   for (const spec of tests) {
     const register =
       spec.mode === "run" ? test.sequential : test.sequential[spec.mode];
     register(spec.name, (context) =>
-      runTest(file, spec, scope, modules, context),
+      runTest(file, spec, fixtures, modules, context),
     );
   }
 }
@@ -35,7 +34,7 @@ export function defineYamlTests(file: string, modules: Modules): void {
 async function runTest(
   file: string,
   spec: ParsedTest,
-  scope: Scope,
+  fixtures: ReadonlyMap<string, Expr>,
   modules: Modules,
   test: TestContext,
 ): Promise<void> {
@@ -51,19 +50,18 @@ async function runTest(
 
   const errors: Array<unknown> = [];
   try {
-    const env = environment(file, modules, context);
+    const env = environment(file, fixtures, modules, context);
     const { runner } = spec;
     const input =
       runner.kind === "call"
-        ? await evaluateList(runner.args, scope, env, "args")
-        : runner.params && (await evaluate(runner.params, scope, env));
+        ? await evaluateList(runner.args, env, "args")
+        : runner.params && (await evaluate(runner.params, env));
     const expected: Array<unknown> = [];
     for (const verifier of spec.verify) {
       expected.push(
         verifier.kind === "throws"
           ? verifier.expected
-          : verifier.expected &&
-              (await evaluate(verifier.expected, scope, env)),
+          : verifier.expected && (await evaluate(verifier.expected, env)),
       );
     }
 
@@ -95,29 +93,21 @@ async function runTest(
   }
 }
 
-/** Fixtures by name, each with the scope it was declared in. */
-export type Scope = ReadonlyMap<string, { expr: Expr; scope: Scope }>;
-
-/** The scope after `fixtures`, where each one sees only those above it. */
-export function scopeOf(fixtures: Array<{ name: string; expr: Expr }>): Scope {
-  let scope: Scope = new Map();
-  for (const { name, expr } of fixtures) {
-    scope = new Map(scope).set(name, { expr, scope });
-  }
-  return scope;
-}
-
 export interface Env {
   file: string;
-  /** The instance of a factory used in `scope`. */
-  factory(expr: ExprFactory, scope: Scope): Promise<unknown>;
+  fixtures: ReadonlyMap<string, Expr>;
+  /** The instance of a factory, created the first time it's needed. */
+  factory(expr: ExprFactory): Promise<unknown>;
 }
 
-/** `expr` as plain data, with fixtures looked up in `scope`. */
+/**
+ * `expr` as plain data. A fixture is evaluated only where it's referenced, and
+ * afresh each time, so every reference gets its own copy.
+ */
 export async function evaluate(
   expr: Expr,
-  scope: Scope,
   env: Env,
+  inFixture = false,
 ): Promise<unknown> {
   switch (expr.kind) {
     case "value":
@@ -125,40 +115,44 @@ export async function evaluate(
     case "map": {
       const entries = [];
       for (const [key, value] of expr.entries) {
-        entries.push([key, await evaluate(value, scope, env)]);
+        entries.push([key, await evaluate(value, env, inFixture)]);
       }
       return Object.fromEntries(entries);
     }
     case "array": {
       const items = [];
       for (const item of expr.items) {
-        items.push(await evaluate(item, scope, env));
+        items.push(await evaluate(item, env, inFixture));
       }
       return items;
     }
     case "alias":
-      return evaluate(expr.target, scope, env);
+      return evaluate(expr.target, env, inFixture);
     case "fixture": {
-      const fixture = scope.get(expr.name);
-      if (!fixture) {
+      const fixture = env.fixtures.get(expr.name);
+      if (inFixture || !fixture) {
         return at(env.file, "fixture", expr.location, async () => {
-          throw new Error(`no fixture named ${expr.name} in scope`);
+          throw new Error(
+            inFixture
+              ? "a fixture can't use other fixtures"
+              : `no fixture named ${expr.name}`,
+          );
         });
       }
-      return evaluate(fixture.expr, fixture.scope, env);
+      return evaluate(fixture, env, true);
     }
     case "factory":
-      return env.factory(expr, scope);
+      return env.factory(expr);
   }
 }
 
 async function evaluateList(
   expr: Expr,
-  scope: Scope,
   env: Env,
   what: string,
+  inFixture = false,
 ): Promise<Array<unknown>> {
-  const value = await evaluate(expr, scope, env);
+  const value = await evaluate(expr, env, inFixture);
   if (Array.isArray(value)) return value;
   return at(env.file, what, expr.location, async () => {
     throw new TypeError(`${what} must be a list`);
@@ -171,13 +165,14 @@ async function evaluateList(
  */
 function environment(
   file: string,
+  fixtures: ReadonlyMap<string, Expr>,
   modules: Modules,
   context: YamlTestContext,
 ): Env {
   const instances = new Map<ExprFactory, Promise<unknown>>();
 
-  const create = async (expr: ExprFactory, scope: Scope): Promise<unknown> => {
-    const args = await evaluateList(expr.args, scope, env, "factory args");
+  const create = async (expr: ExprFactory): Promise<unknown> => {
+    const args = await evaluateList(expr.args, env, "factory args", true);
     return at(file, "factory", expr.location, async () => {
       const instance = await lookup(modules, expr.func)(...args);
       const dispose = disposerOf(instance);
@@ -194,10 +189,11 @@ function environment(
 
   const env: Env = {
     file,
-    factory: (expr, scope) => {
+    fixtures,
+    factory: (expr) => {
       let instance = instances.get(expr);
       if (!instance) {
-        instance = create(expr, scope);
+        instance = create(expr);
         instances.set(expr, instance);
       }
       return instance;

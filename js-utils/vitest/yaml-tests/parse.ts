@@ -35,8 +35,7 @@ export interface ParsedTest {
 }
 
 export interface ParsedFile {
-  /** In file order; each one can use the fixtures above it. */
-  fixtures: Array<{ name: string; expr: Expr }>;
+  fixtures: Map<string, Expr>;
   tests: Array<ParsedTest>;
   /** Every module the tests reference, in first-use order. */
   modules: Array<string>;
@@ -175,7 +174,7 @@ export function parseYamlTests(source: string, file: string): ParsedFile {
   const fixtures = root.entries.get("fixtures");
   const parsedFixtures = fixtures
     ? exprs.fixtures(reader.expectMap(fixtures, "fixtures").entries)
-    : [];
+    : new Map<string, Expr>();
   const defaults = invocation(root, "the file");
 
   const test = (node: Node): ParsedTest => {

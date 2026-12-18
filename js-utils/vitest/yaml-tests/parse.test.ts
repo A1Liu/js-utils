@@ -13,9 +13,10 @@ const inputOf = async ({ runner }: ParsedTest): Promise<unknown> => {
   const input = runner.kind === "call" ? runner.args : runner.params;
   const env = {
     file: "x.test.yaml",
+    fixtures: new Map(),
     factory: () => Promise.reject(new Error("unexpected factory")),
   };
-  return input && evaluate(input, new Map(), env);
+  return input && evaluate(input, env);
 };
 
 describe("parseYamlTests", () => {

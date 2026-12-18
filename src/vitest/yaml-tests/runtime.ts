@@ -149,18 +149,17 @@ function lookup(
   return fn as (...args: Array<unknown>) => unknown;
 }
 
+/** Restores the whole env, so writes a runner or verifier makes are undone too. */
 function applyEnv(env: Record<string, string | null>): () => void {
-  const previous = Object.keys(env).map(
-    (key) => [key, process.env[key]] as const,
-  );
+  const snapshot = { ...process.env };
   for (const [key, value] of Object.entries(env)) {
     if (value === null) delete process.env[key];
     else process.env[key] = value;
   }
   return () => {
-    for (const [key, value] of previous) {
-      if (value === undefined) delete process.env[key];
-      else process.env[key] = value;
+    for (const key of Object.keys(process.env)) {
+      if (!(key in snapshot)) delete process.env[key];
     }
+    Object.assign(process.env, snapshot);
   };
 }

@@ -3,7 +3,7 @@ import {
   compileYamlTests,
   parseRef,
   YamlTestsError,
-} from "../../../src/vitest/yaml-tests/compile";
+} from "../../../js-utils/vitest/yaml-tests/compile";
 
 const compile = (source: string) => compileYamlTests(source, "x.test.yaml");
 

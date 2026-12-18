@@ -21,7 +21,7 @@ tests:
       ref: { module: "./a.ts", export: "g" },
       args: [],
     });
-    expect(tests[0].verify).toEqual([
+    expect(tests[0].verify).toMatchObject([
       {
         kind: "custom",
         ref: { module: "./b.ts", export: "default" },
@@ -42,6 +42,37 @@ tests:
 `);
 
     expect(tests.map((test) => test.runner.kind)).toEqual(["runner", "call"]);
+  });
+
+  it("locates tests and verifiers, through aliases", () => {
+    const { tests } = compile(`
+call: ./m.ts
+tests:
+  - name: a
+    verify: &shared
+      - equal: 1
+      - throws: true
+  - name: b
+    verify: *shared
+`);
+
+    expect(tests[0].location).toEqual({ line: 4, column: 5 });
+    expect(tests[0].verify.map((verifier) => verifier.location)).toEqual([
+      { line: 6, column: 9 },
+      { line: 7, column: 9 },
+    ]);
+    expect(tests[1].verify[1].location).toEqual({ line: 7, column: 9 });
+  });
+
+  it("falls back to the test's location for merged-in verifiers", () => {
+    const { tests } = compile(`
+call: ./m.ts
+tests:
+  - name: a
+    <<: { verify: [{ equal: 1 }] }
+`);
+
+    expect(tests[0].verify[0].location).toEqual({ line: 4, column: 5 });
   });
 
   it("treats an explicit null as the test's own params", () => {

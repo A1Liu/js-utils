@@ -1,4 +1,10 @@
-import { parseDocument } from "yaml";
+import {
+  isAlias,
+  isCollection,
+  LineCounter,
+  parseDocument,
+  type Document,
+} from "yaml";
 import { z } from "zod";
 
 /** `path#export`; the export defaults to `default`. */
@@ -11,10 +17,17 @@ export type CompiledRunner =
   | { kind: "call"; ref: ModuleRef; args: Array<unknown> }
   | { kind: "runner"; ref: ModuleRef; params: unknown };
 
-export type CompiledVerifier =
+/** 1-based, as editors and stack traces count. */
+export interface Location {
+  line: number;
+  column: number;
+}
+
+export type CompiledVerifier = (
   | { kind: "equal" | "match"; expected: unknown }
   | { kind: "throws"; expected: ExpectedThrow }
-  | { kind: "custom"; ref: ModuleRef; expected: unknown };
+  | { kind: "custom"; ref: ModuleRef; expected: unknown }
+) & { location?: Location };
 
 export type ExpectedThrow = true | { message?: string; name?: string };
 
@@ -24,6 +37,7 @@ export interface CompiledTest {
   env: Record<string, string | null>;
   runner: CompiledRunner;
   verify: Array<CompiledVerifier>;
+  location?: Location;
 }
 
 export interface CompiledFile {
@@ -116,7 +130,8 @@ export class YamlTestsError extends Error {
 
 /** Parses and checks a `*.test.yaml` source into what the runtime runs. */
 export function compileYamlTests(source: string, file: string): CompiledFile {
-  const doc = parseDocument(source, { merge: true });
+  const lineCounter = new LineCounter();
+  const doc = parseDocument(source, { merge: true, lineCounter });
   if (doc.errors.length > 0) {
     throw new YamlTestsError(`${file}: ${doc.errors[0].message}`);
   }
@@ -190,20 +205,26 @@ export function compileYamlTests(source: string, file: string): CompiledFile {
       );
     }
 
+    const location = locate(doc, lineCounter, ["tests", index]);
     return {
       name: test.name,
+      location,
       mode: modes[0] ?? "run",
       env: { ...defaults.env, ...test.env },
       runner: compiledRunner,
       verify: test.verify.map(
-        (entry): CompiledVerifier =>
-          entry.kind === "custom"
+        (entry, entryIndex): CompiledVerifier => ({
+          ...(entry.kind === "custom"
             ? {
                 kind: "custom",
                 ref: ref(entry.verifier),
                 expected: entry.expected,
               }
-            : entry,
+            : entry),
+          location:
+            locate(doc, lineCounter, ["tests", index, "verify", entryIndex]) ??
+            location,
+        }),
       ),
     };
   });
@@ -221,4 +242,25 @@ export function parseRef(text: string): ModuleRef {
   return match
     ? { module: match[1], export: match[2] }
     : { module: text, export: "default" };
+}
+
+/** Where the node at `path` starts; undefined when a merge key supplied it. */
+function locate(
+  doc: Document,
+  lineCounter: LineCounter,
+  path: Array<string | number>,
+): Location | undefined {
+  let node: unknown = doc.contents;
+  for (const key of path) {
+    if (isAlias(node)) node = node.resolve(doc);
+    if (!isCollection(node)) return undefined;
+    node = node.get(key, true);
+  }
+  if (isAlias(node)) node = node.resolve(doc);
+
+  const start = (node as { range?: [number, number, number] } | undefined)
+    ?.range?.[0];
+  if (start === undefined) return undefined;
+  const { line, col } = lineCounter.linePos(start);
+  return { line, column: col };
 }

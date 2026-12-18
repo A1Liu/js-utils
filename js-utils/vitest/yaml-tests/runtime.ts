@@ -1,24 +1,27 @@
-// What a compiled `*.test.yaml` module calls to register its tests.
+// What a compiled `*.test.yaml` module calls to register its tests. It reads
+// and parses the YAML file itself, as the plugin did, so values keep their exact types and
+// failures can point at YAML lines.
 
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { inspect } from "node:util";
 import { test, type TestContext } from "vitest";
-import type {
-  CompiledFile,
-  CompiledTest,
-  CompiledVerifier,
-  ExpectedThrow,
-  ModuleRef,
+import {
+  compileYamlTests,
+  type CompiledTest,
+  type CompiledVerifier,
+  type ExpectedThrow,
+  type Location,
+  type ModuleRef,
 } from "./compile.js";
+import { insertCallerFrame } from "./stack.js";
 import type { RunOutcome, VerifyContext, YamlTestContext } from "./types.js";
 
 type Modules = Record<string, Record<string, unknown>>;
 
-export function defineYamlTests(
-  file: string,
-  compiled: Pick<CompiledFile, "tests">,
-  modules: Modules,
-): void {
-  for (const spec of compiled.tests) {
+export function defineYamlTests(file: string, modules: Modules): void {
+  const source = readFileSync(file, "utf8");
+  for (const spec of compileYamlTests(source, file).tests) {
     const register =
       spec.mode === "run" ? test.sequential : test.sequential[spec.mode];
     register(spec.name, (context) => runTest(file, spec, modules, context));
@@ -43,10 +46,14 @@ async function runTest(
 
   const errors: Array<unknown> = [];
   try {
-    const outcome = await run(spec, modules, context);
+    const outcome = await at(file, "run", spec.location, () =>
+      run(spec, modules, context),
+    );
     const verifyContext: VerifyContext = { ...context, outcome };
     for (const verifier of spec.verify) {
-      await verify(verifier, modules, verifyContext);
+      await at(file, verifier.kind, verifier.location, () =>
+        verify(verifier, modules, verifyContext),
+      );
     }
   } catch (error) {
     errors.push(error);
@@ -64,6 +71,26 @@ async function runTest(
   if (errors.length === 1) throw errors[0];
   if (errors.length > 1) {
     throw new AggregateError(errors, `${spec.name}: ${errors.length} errors`);
+  }
+}
+
+const self = [import.meta.url, fileURLToPath(import.meta.url)];
+
+/** Adds the YAML location to the stack of what `body` throws. */
+async function at<T>(
+  file: string,
+  label: string,
+  location: Location | undefined,
+  body: () => Promise<T>,
+): Promise<T> {
+  try {
+    return await body();
+  } catch (error) {
+    if (error instanceof Error && error.stack && location) {
+      const frame = `    at ${label} (${file}:${location.line}:${location.column})`;
+      error.stack = insertCallerFrame(error.stack, frame, self);
+    }
+    throw error;
   }
 }
 

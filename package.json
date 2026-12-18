@@ -1,106 +1,18 @@
 {
-  "name": "@a1liu/js-utils",
-  "version": "0.3.0",
+  "name": "js-utils-workspace",
+  "private": true,
   "type": "module",
-  "repository": "https://github.com/A1Liu/js-utils",
   "scripts": {
     "format": "prettier --write .",
     "lint": "prettier --check .",
-    "ts-check": "tsc && tsc -p tsconfig.test.json",
-    "build": "tsc",
-    "test": "vitest run",
-    "test:watch": "vitest",
+    "ts-check": "pnpm -r ts-check",
+    "build": "pnpm --filter @a1liu/js-utils build",
+    "test": "pnpm build && pnpm -r test",
+    "test:watch": "pnpm build && pnpm -r --parallel watch",
     "release": "scripts/release.sh"
   },
-  "publishConfig": {
-    "access": "public"
-  },
-  "exports": {
-    "./util": {
-      "types": "./dist/util.d.ts",
-      "import": "./dist/util.js"
-    },
-    "./async": {
-      "types": "./dist/async.d.ts",
-      "import": "./dist/async.js"
-    },
-    "./zustand/idb-store": {
-      "types": "./dist/zustand/idb-store.d.ts",
-      "import": "./dist/zustand/idb-store.js"
-    },
-    "./form": {
-      "types": "./dist/form/index.d.ts",
-      "import": "./dist/form/index.js"
-    },
-    "./postgres/queue": {
-      "types": "./dist/postgres/queue.d.ts",
-      "import": "./dist/postgres/queue.js"
-    },
-    "./vitest/yaml-tests": {
-      "types": "./dist/vitest/yaml-tests/index.d.ts",
-      "import": "./dist/vitest/yaml-tests/index.js"
-    },
-    ".": {
-      "types": "./dist/index.d.ts",
-      "import": "./dist/index.js"
-    }
-  },
-  "typesVersions": {
-    "*": {
-      "async": [
-        "dist/async.d.ts"
-      ],
-      "util": [
-        "dist/util.d.ts"
-      ],
-      "form": [
-        "dist/form/index.d.ts"
-      ],
-      "zustand/idb-store": [
-        "dist/zustand/idb-store.d.ts"
-      ],
-      "postgres/queue": [
-        "dist/postgres/queue.d.ts"
-      ],
-      "vitest/yaml-tests": [
-        "dist/vitest/yaml-tests/index.d.ts"
-      ]
-    }
-  },
-  "dependencies": {
-    "fast-json-stable-stringify": "^2.1.0",
-    "idb": "^8.0.0",
-    "idb-keyval": "^6.2.1",
-    "lodash": "^4.17.21",
-    "sql-template-tag": "^5.0.0",
-    "uuid": "^14.0.0",
-    "yaml": "^2.9.1",
-    "zod": "^3.22.4",
-    "zustand": "^5.0.3"
-  },
-  "peerDependencies": {
-    "pg": "^8.0.0",
-    "vitest": "^4.0.0"
-  },
-  "peerDependenciesMeta": {
-    "pg": {
-      "optional": true
-    },
-    "vitest": {
-      "optional": true
-    }
-  },
   "devDependencies": {
-    "@rolldown/binding-darwin-arm64": "^1.1.1",
-    "@types/lodash": "^4.17.0",
-    "@types/pg": "^8.11.0",
-    "@types/uuid": "^9.0.2",
-    "pg": "^8.13.0",
-    "prettier": "^3.4.2",
-    "rolldown": "1.0.3",
-    "typescript": "^5.7.3",
-    "vite": "^8.0.16",
-    "vitest": "^4.1.8"
+    "prettier": "^3.4.2"
   },
   "prettier": {
     "trailingComma": "all",

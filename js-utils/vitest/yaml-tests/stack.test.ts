@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { insertCallerFrame } from "../../../src/vitest/yaml-tests/stack";
+import { insertCallerFrame } from "./stack.js";
 
 const frame = "    at equal (/t/a.test.yaml:7:9)";
 

@@ -1,8 +1,0 @@
-/node_modules
-/.claude
-/.github
-/.git
-/shell.nix
-
-*.test.ts
-/scripts

@@ -1,5 +1,11 @@
 /node_modules
-/dist
+/js-utils/node_modules
+/tests/node_modules
+/js-utils/dist
 /.env
+
+# Copied in by the js-utils prepack script
+/js-utils/README.md
+/js-utils/LICENSE
 
 /.claude/settings.local.json

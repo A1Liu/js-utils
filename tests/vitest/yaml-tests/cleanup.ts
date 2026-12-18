@@ -1,4 +1,4 @@
-import type { Runner } from "../../../src/vitest/yaml-tests";
+import type { Runner } from "@a1liu/js-utils/vitest/yaml-tests";
 
 const log: Array<string> = [];
 

@@ -8,7 +8,7 @@ import {
   PgQueueDataError,
   QueueStatus,
   type QueueStateUpdate,
-} from "../../src/postgres/queue";
+} from "@a1liu/js-utils/postgres/queue";
 
 const Payload = z.object({ step: z.string() });
 type Payload = z.infer<typeof Payload>;

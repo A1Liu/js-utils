@@ -1,0 +1,22 @@
+call: ./values.ts#show
+tests:
+  - name: keeps non-finite numbers and negative zero
+    args: [[.inf, -.inf, .nan, -0.0]]
+    verify:
+      - equal: "[ Infinity, -Infinity, NaN, -0 ]"
+
+  - name: keeps sets
+    args: [!!set { a, b }]
+    verify:
+      - equal: "Set(2) { 'a', 'b' }"
+
+  - name: keeps ordered maps
+    args: [!!omap [{ a: 1 }]]
+    verify:
+      - equal: "Map(1) { 'a' => 1 }"
+
+  - name: keeps a __proto__ key as an own key
+    call: ./values.ts#ownKeys
+    args: [{ __proto__: { x: 1 } }]
+    verify:
+      - equal: [__proto__]

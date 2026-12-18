@@ -1,7 +1,10 @@
+/scripts
 /.git
 /.github
-/dist
+/js-utils/dist
 /node_modules
+/js-utils/node_modules
+/tests/node_modules
 /pnpm-lock.yaml
 /.env
-
+/js-utils/README.md

@@ -44,4 +44,5 @@ jobs:
         run: pnpm run build
 
       - name: Publish package on NPM 📦
+        working-directory: js-utils
         run: NODE_AUTH_TOKEN="" pnpm publish --access public

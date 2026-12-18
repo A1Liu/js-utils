@@ -44,6 +44,20 @@ describe("TreeReader", () => {
     expect(alias.location).toEqual({ line: 2, column: 11 });
   });
 
+  it.each([
+    [
+      "inside its own anchor",
+      "a: &x [*x]",
+      /x\.yaml:1:8: an alias refers to itself/,
+    ],
+    ["to an unknown anchor", "a: [*nope]", /x\.yaml:1:5: unknown alias/],
+  ])("fails on an alias %s", (_, source, message) => {
+    const { reader, root } = read(source);
+    const [alias] = reader.expectList(at(root, "a"), "a").items;
+
+    expect(() => reader.unalias(alias)).toThrow(message);
+  });
+
   it("applies merge keys, with explicit keys winning", () => {
     const { reader, root } = read(
       "base: &base { a: 1, b: 1 }\nm:\n  <<: *base\n  b: 2\n",

@@ -5,6 +5,7 @@ import {
   isScalar,
   isSeq,
   Scalar,
+  visit,
   type CollectionTag,
   type Document,
   type LineCounter,
@@ -86,19 +87,31 @@ export class TreeReader {
     );
   }
 
-  /** What a YAML alias points at. */
-  aliased(node: Node): Node {
-    const target = isAlias(node) ? node.resolve(this.doc) : undefined;
-    return target ?? this.fail(this.locate(node), "unknown alias");
-  }
-
   /**
    * The node behind `node`'s alias, if any, and where `node` is, so a failure
    * points at the use rather than the anchor.
    */
-  resolve(node: Node): { node: Node; location: Location } {
+  unalias(node: Node): { node: Node; location: Location } {
     const location = this.locate(node);
-    const target = isAlias(node) ? this.aliased(node) : node;
+    if (!isAlias(node)) return { node, location };
+
+    const target = node.resolve(this.doc);
+    if (!target) return this.fail(location, "unknown alias");
+    let inside = false;
+    visit(target, {
+      Alias: (_, alias) => {
+        if (alias !== node) return;
+        inside = true;
+        return visit.BREAK;
+      },
+    });
+    if (inside) return this.fail(location, "an alias refers to itself");
+    return { node: target, location };
+  }
+
+  /** `unalias`, for structure: fixtures and factories only go in expressions. */
+  resolve(node: Node): { node: Node; location: Location } {
+    const { node: target, location } = this.unalias(node);
     if (target.tag === FIXTURE || target.tag === FACTORY) {
       return this.fail(
         location,
@@ -194,24 +207,6 @@ export class TreeReader {
 
   /** `map`'s entries, with merge keys applied. Explicit keys win. */
   entriesOf(map: YAMLMap): Map<string, Node> {
-    const { entries, merges } = this.pairsOf(map);
-    for (const source of merges) {
-      const decomposed = this.decompose(source);
-      const maps =
-        "entries" in decomposed
-          ? [decomposed]
-          : decomposed.items.map((item) => this.expectMap(item, "a merge"));
-      for (const from of maps) {
-        for (const [key, value] of from.entries) {
-          if (!entries.has(key)) entries.set(key, value);
-        }
-      }
-    }
-    return entries;
-  }
-
-  /** `map`'s own entries, and the values of its merge keys. */
-  pairsOf(map: YAMLMap): { entries: Map<string, Node>; merges: Array<Node> } {
     const entries = new Map<string, Node>();
     const merges: Array<Node> = [];
     for (const { key, value } of map.items) {
@@ -222,7 +217,23 @@ export class TreeReader {
       if (typeof key.value === "symbol") merges.push(this.child(value, key));
       else entries.set(String(key.value), this.child(value, key));
     }
-    return { entries, merges };
+
+    for (const source of merges) {
+      const { node: target } = this.unalias(source);
+      const maps = isSeq(target)
+        ? target.items.map((item) => this.child(item, target))
+        : [source];
+      for (const map of maps) {
+        const { node: from, location } = this.unalias(map);
+        if (!isMap(from) || from.tag === FACTORY) {
+          return this.fail(location, "a merge takes maps");
+        }
+        for (const [key, value] of this.entriesOf(from)) {
+          if (!entries.has(key)) entries.set(key, value);
+        }
+      }
+    }
+    return entries;
   }
 
   /** `value`, or a null scalar at `parent` where the value is empty. */

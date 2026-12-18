@@ -158,6 +158,22 @@ tests:
     });
   });
 
+  it("applies merge keys inside a factory", async () => {
+    const { tests, value } = load(`
+call: ./m.ts
+fixtures:
+  db: !factory
+    <<: { call: ./db.ts#open }
+    args: [main]
+tests:
+  - name: a
+    args: [!fixture db]
+`);
+    const [db] = (await value(argsOf(tests[0]))) as [ExprFactory];
+
+    expect(db.func).toEqual({ module: "./db.ts", export: "open" });
+  });
+
   it.each([
     [
       "a reference that isn't a name",

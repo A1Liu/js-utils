@@ -139,8 +139,6 @@ export async function evaluate(
       }
       return items;
     }
-    case "alias":
-      return evaluate(expr.target, env, inFixture);
     case "fixture": {
       const fixture = env.fixtures.get(expr.name);
       if (inFixture || !fixture) {

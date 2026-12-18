@@ -80,6 +80,24 @@ tests:
     expect(tests[1].verify[1].location).toEqual({ line: 7, column: 9 });
   });
 
+  it("locates an expression reached through an alias at the alias", () => {
+    const { tests } = parse(`
+call: ./m.ts
+tests:
+  - name: a
+    args: &args [1]
+  - name: b
+    args: *args
+`);
+
+    expect(
+      tests.map(({ runner }) => runner.kind === "call" && runner.args.location),
+    ).toEqual([
+      { line: 5, column: 17 },
+      { line: 7, column: 11 },
+    ]);
+  });
+
   it("locates merged-in verifiers where they're written", () => {
     const { tests } = parse(`
 call: ./m.ts

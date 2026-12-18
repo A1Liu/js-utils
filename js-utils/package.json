@@ -7,7 +7,8 @@
     "build": "tsc",
     "ts-check": "tsc && tsc -p tsconfig.test.json",
     "test": "vitest run",
-    "watch": "tsc --watch",
+    "watch:build": "tsc --watch",
+    "watch:test": "vitest watch",
     "prepack": "cp ../README.md ../LICENSE ."
   },
   "publishConfig": {

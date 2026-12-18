@@ -24,14 +24,17 @@ export function defineYamlTests(file: string, modules: Modules): void {
   const { fixtures, tests } = parseYamlTests(readFileSync(file, "utf8"), file);
   for (const spec of tests) {
     const register =
-      spec.mode === "run" ? test.sequential : test.sequential[spec.mode];
+      spec.mode === "skip" || spec.mode === "only"
+        ? test.sequential[spec.mode]
+        : test.sequential;
     register(spec.name, (context) =>
       runTest(file, spec, fixtures, modules, context),
     );
   }
 }
 
-async function runTest(
+/** Runs one parsed test, throwing what fails it. */
+export async function runTest(
   file: string,
   spec: ParsedTest,
   fixtures: ReadonlyMap<string, Expr>,
@@ -65,14 +68,28 @@ async function runTest(
       );
     }
 
-    const outcome = await at(file, "run", spec.location, () =>
-      run(spec, input, modules, context),
-    );
-    const verifyContext: VerifyContext = { ...context, outcome };
-    for (const [index, verifier] of spec.verify.entries()) {
-      await at(file, verifier.kind, verifier.location, () =>
-        verify(verifier, expected[index], modules, verifyContext),
+    // `fails` is checked here rather than with vitest's `test.fails`, which
+    // would also count a typo'd fixture or a failed cleanup as the expected
+    // failure.
+    let failed = false;
+    try {
+      const outcome = await at(file, "run", spec.location, () =>
+        run(spec, input, modules, context),
       );
+      const verifyContext: VerifyContext = { ...context, outcome };
+      for (const [index, verifier] of spec.verify.entries()) {
+        await at(file, verifier.kind, verifier.location, () =>
+          verify(verifier, expected[index], modules, verifyContext),
+        );
+      }
+    } catch (error) {
+      if (spec.mode !== "fails") throw error;
+      failed = true;
+    }
+    if (spec.mode === "fails" && !failed) {
+      await at(file, "fails", spec.location, async () => {
+        throw new Error("expected this test to fail, but it passed");
+      });
     }
   } catch (error) {
     errors.push(error);

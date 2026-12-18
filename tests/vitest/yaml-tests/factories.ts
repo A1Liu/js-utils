@@ -27,10 +27,6 @@ export async function openAsyncDb(name: string): Promise<Db & AsyncDisposable> {
   };
 }
 
-export function notDisposable(): object {
-  return {};
-}
-
 export function insert(db: Db, row: number): number {
   db.rows.push(row);
   return db.rows.length;

@@ -1,6 +1,7 @@
-// Reads a `*.test.yaml` document top-down. `decompose` splits a node into a
-// map or a list of child nodes, following aliases, `!fixture`s and merge keys,
-// and the `expect*` helpers check a node's shape or read a leaf.
+// Reads the structure of a `*.test.yaml` document top-down. `decompose` splits
+// a node into a map or a list of child nodes, following aliases and merge keys,
+// and the `expect*` helpers check a node's shape or read a leaf. Fixtures and
+// factories only appear inside expressions; see `expr.ts`.
 
 import {
   isAlias,
@@ -54,9 +55,6 @@ export class YamlTestsError extends Error {
 }
 
 export class TreeReader {
-  /** The `fixtures` map's definitions, by name. */
-  fixtures = new Map<string, Node>();
-
   constructor(
     readonly file: string,
     private readonly doc: Document,
@@ -80,49 +78,30 @@ export class TreeReader {
     return target ?? this.fail(this.locate(node), "unknown alias");
   }
 
-  /** The definition `!fixture name` names. */
-  fixture(reference: Node): { name: string; definition: Node } {
-    if (!isScalar(reference) || typeof reference.value !== "string") {
-      return this.fail(
-        this.locate(reference),
-        `${FIXTURE} takes a fixture name`,
-      );
-    }
-    const name = reference.value;
-    const definition = this.fixtures.get(name);
-    if (!definition) {
-      return this.fail(this.locate(reference), `no fixture named ${name}`);
-    }
-    return { name, definition };
-  }
-
   /**
-   * The node `node` refers to through aliases and `!fixture`s, and where the
-   * first reference is, so a failure points at the use rather than the
-   * definition.
+   * The node behind `node`'s alias, if any, and where `node` is, so a failure
+   * points at the use rather than the anchor.
    */
   resolve(node: Node): { node: Node; location: Location } {
     const location = this.locate(node);
-    const seen = new Set<Node>();
-    for (;;) {
-      if (seen.has(node)) this.fail(location, "a reference refers to itself");
-      seen.add(node);
-      if (isAlias(node)) node = this.aliased(node);
-      else if (node.tag === FIXTURE) node = this.fixture(node).definition;
-      else return { node, location };
+    const target = isAlias(node) ? this.aliased(node) : node;
+    if (target.tag === FIXTURE || target.tag === FACTORY) {
+      return this.fail(
+        location,
+        `${target.tag} only works in args, params, expectations and fixtures`,
+      );
     }
+    return { node: target, location };
   }
 
   decompose(node: Node): MapNode | ListNode {
     const { node: target, location } = this.resolve(node);
-    if (target.tag !== FACTORY) {
-      if (isMap(target)) return { location, entries: this.entriesOf(target) };
-      if (isSeq(target)) {
-        return {
-          location,
-          items: target.items.map((item) => this.child(item, target)),
-        };
-      }
+    if (isMap(target)) return { location, entries: this.entriesOf(target) };
+    if (isSeq(target)) {
+      return {
+        location,
+        items: target.items.map((item) => this.child(item, target)),
+      };
     }
     return this.fail(location, "expected a map or a list");
   }
@@ -168,19 +147,8 @@ export class TreeReader {
 
   /** `map`'s entries, with merge keys applied. Explicit keys win. */
   entriesOf(map: YAMLMap): Map<string, Node> {
-    const entries = new Map<string, Node>();
-    const merged: Array<Node> = [];
-
-    for (const { key, value } of map.items) {
-      if (!isScalar(key)) {
-        const at = isNode(key) ? key : (map as Node);
-        return this.fail(this.locate(at), "map keys must be scalars");
-      }
-      if (typeof key.value === "symbol") merged.push(this.child(value, key));
-      else entries.set(String(key.value), this.child(value, key));
-    }
-
-    for (const source of merged) {
+    const { entries, merges } = this.pairsOf(map);
+    for (const source of merges) {
       const decomposed = this.decompose(source);
       const maps =
         "entries" in decomposed
@@ -193,6 +161,21 @@ export class TreeReader {
       }
     }
     return entries;
+  }
+
+  /** `map`'s own entries, and the values of its merge keys. */
+  pairsOf(map: YAMLMap): { entries: Map<string, Node>; merges: Array<Node> } {
+    const entries = new Map<string, Node>();
+    const merges: Array<Node> = [];
+    for (const { key, value } of map.items) {
+      if (!isScalar(key)) {
+        const at = isNode(key) ? key : (map as Node);
+        return this.fail(this.locate(at), "map keys must be scalars");
+      }
+      if (typeof key.value === "symbol") merges.push(this.child(value, key));
+      else entries.set(String(key.value), this.child(value, key));
+    }
+    return { entries, merges };
   }
 
   /** `value`, or a null scalar at `parent` where the value is empty. */

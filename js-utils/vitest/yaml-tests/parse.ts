@@ -1,7 +1,6 @@
 import { isMap, isScalar, LineCounter, parseDocument, type Node } from "yaml";
 import { deref, ExprBuilder, type Expr, type ModuleRef } from "./expr.js";
 import {
-  FACTORY,
   factoryTag,
   fixtureTag,
   TreeReader,
@@ -77,7 +76,6 @@ export function parseYamlTests(source: string, file: string): ParsedFile {
     modules.add(parsed.module);
     return parsed;
   };
-  const exprs = new ExprBuilder(reader, ref);
 
   const invocation = (map: MapNode, what: string): Invocation => {
     const string = (key: string) => {
@@ -120,7 +118,7 @@ export function parseYamlTests(source: string, file: string): ParsedFile {
     if (isScalar(target) && typeof target.value === "string") {
       return { message: target.value };
     }
-    if (isMap(target) && target.tag !== FACTORY) {
+    if (isMap(target)) {
       const map = reader.expectMap(node, "throws");
       reader.expectKeys(map, ["message", "name"], "throws");
       const expected: ExpectedThrow = {};
@@ -172,8 +170,11 @@ export function parseYamlTests(source: string, file: string): ParsedFile {
   const root = reader.expectMap(doc.contents, "the file");
   reader.expectKeys(root, [...INVOCATION, "fixtures", "tests"], "the file");
   const fixtures = root.entries.get("fixtures");
-  if (fixtures)
-    reader.fixtures = reader.expectMap(fixtures, "fixtures").entries;
+  const exprs = new ExprBuilder(
+    reader,
+    ref,
+    fixtures ? reader.expectMap(fixtures, "fixtures").entries : new Map(),
+  );
   exprs.buildFixtures();
   const defaults = invocation(root, "the file");
 

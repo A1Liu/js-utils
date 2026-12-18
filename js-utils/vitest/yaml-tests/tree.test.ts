@@ -18,9 +18,6 @@ const read = (source: string) => {
   });
   const reader = new TreeReader("x.yaml", doc, lineCounter);
   const root = reader.expectMap(doc.contents as Node, "root");
-  const fixtures = root.entries.get("fixtures");
-  if (fixtures)
-    reader.fixtures = reader.expectMap(fixtures, "fixtures").entries;
   return { reader, root };
 };
 
@@ -38,18 +35,13 @@ describe("TreeReader", () => {
     expect(c.location).toEqual({ line: 2, column: 4 });
   });
 
-  it("follows aliases and fixtures, located at the reference", () => {
-    const { reader, root } = read(
-      "fixtures:\n  f: { x: 1 }\nbase: &base { y: 2 }\nviaFixture: !fixture f\nviaAlias: *base\n",
-    );
+  it("follows aliases, located at the alias", () => {
+    const { reader, root } = read("base: &base { y: 2 }\nviaAlias: *base\n");
 
-    const fixture = reader.expectMap(at(root, "viaFixture"), "it");
     const alias = reader.expectMap(at(root, "viaAlias"), "it");
 
-    expect([...fixture.entries.keys()]).toEqual(["x"]);
-    expect(fixture.location).toEqual({ line: 4, column: 22 });
     expect([...alias.entries.keys()]).toEqual(["y"]);
-    expect(alias.location).toEqual({ line: 5, column: 11 });
+    expect(alias.location).toEqual({ line: 2, column: 11 });
   });
 
   it("applies merge keys, with explicit keys winning", () => {
@@ -72,16 +64,15 @@ describe("TreeReader", () => {
 
   it.each([
     ["a scalar", "a: 1", /x\.yaml:1:4: expected a map or a list/],
-    ["a factory", "a: !factory { call: f }", /expected a map or a list/],
     [
-      "a self-reference",
-      "fixtures:\n  f: !fixture f\na: !fixture f",
-      /refers to itself/,
+      "a fixture reference",
+      "a: !fixture f",
+      /x\.yaml:1:13: !fixture only works in args, params, expectations and fixtures/,
     ],
     [
-      "an unknown fixture",
-      "a: !fixture nope",
-      /x\.yaml:1:13: no fixture named nope/,
+      "a factory",
+      "a: !factory { call: f }",
+      /!factory only works in args, params, expectations and fixtures/,
     ],
   ])("fails to decompose %s", (_, source, message) => {
     const { reader, root } = read(source);

@@ -3,7 +3,7 @@
 // `ExprAlias`es that share their target, and a `!factory` inside `fixtures`
 // becomes an `ExprFactory`.
 
-import { isAlias, isMap, isScalar, isSeq, type Node } from "yaml";
+import { isAlias, isMap, isScalar, isSeq, type Node, type YAMLMap } from "yaml";
 import { FACTORY, FIXTURE, type Location, type TreeReader } from "./tree.js";
 
 export type { Location } from "./tree.js";
@@ -56,14 +56,16 @@ export class ExprBuilder {
   private readonly fixtures = new Map<string, Expr>();
   private readonly resolving: Array<string> = [];
 
+  /** `fixtures` holds the `fixtures` map's definitions, by name. */
   constructor(
     private readonly reader: TreeReader,
     private readonly ref: (text: string) => ModuleRef,
+    private readonly definitions: Map<string, Node>,
   ) {}
 
   /** Builds every fixture, so a broken one fails even if no test uses it. */
   buildFixtures(): void {
-    for (const [name, definition] of this.reader.fixtures) {
+    for (const [name, definition] of this.definitions) {
       this.fixture(name, this.reader.locate(definition));
     }
   }
@@ -83,7 +85,7 @@ export class ExprBuilder {
     }
 
     this.resolving.push(name);
-    const definition = this.reader.fixtures.get(name);
+    const definition = this.definitions.get(name);
     if (!definition)
       return this.reader.fail(location, `no fixture named ${name}`);
     const expr = this.node(definition, true);
@@ -109,16 +111,15 @@ export class ExprBuilder {
 
     let expr: Expr;
     if (node.tag === FIXTURE) {
-      const { name } = reader.fixture(node);
-      expr = { kind: "alias", target: this.fixture(name, location), location };
+      if (!isScalar(node) || typeof node.value !== "string") {
+        return reader.fail(location, `${FIXTURE} takes a fixture name`);
+      }
+      const target = this.fixture(node.value, location);
+      expr = { kind: "alias", target, location };
     } else if (node.tag === FACTORY) {
       expr = this.factory(node, inFixtures);
     } else if (isMap(node)) {
-      const entries = new Map<string, Expr>();
-      for (const [key, value] of reader.entriesOf(node)) {
-        entries.set(key, this.node(value, inFixtures));
-      }
-      expr = { kind: "map", entries, location };
+      expr = this.map(node, inFixtures);
     } else if (isSeq(node)) {
       const items = node.items.map((item) =>
         this.node(reader.child(item, node), inFixtures),
@@ -134,6 +135,30 @@ export class ExprBuilder {
     return expr;
   }
 
+  /** A map's entries, with merge keys applied. Explicit keys win. */
+  private map(node: YAMLMap, inFixtures: boolean): ExprMap {
+    const { reader } = this;
+    const { entries: nodes, merges } = reader.pairsOf(node);
+    const entries = new Map<string, Expr>();
+    for (const [key, value] of nodes) {
+      entries.set(key, this.node(value, inFixtures));
+    }
+
+    for (const source of merges) {
+      const target = deref(this.node(source, inFixtures));
+      const maps = target.kind === "array" ? target.items.map(deref) : [target];
+      for (const from of maps) {
+        if (from.kind !== "map") {
+          return reader.fail(from.location, "a merge takes maps");
+        }
+        for (const [key, value] of from.entries) {
+          if (!entries.has(key)) entries.set(key, value);
+        }
+      }
+    }
+    return { kind: "map", entries, location: reader.locate(node) };
+  }
+
   private factory(node: Node, inFixtures: boolean): ExprFactory {
     const { reader } = this;
     const location = reader.locate(node);
@@ -144,7 +169,7 @@ export class ExprBuilder {
       return reader.fail(location, `${FACTORY} takes a map with call and args`);
     }
 
-    const fields = reader.entriesOf(node);
+    const fields = reader.pairsOf(node).entries;
     for (const key of fields.keys()) {
       if (key !== "call" && key !== "args") {
         reader.fail(location, `${FACTORY} takes only call and args`);

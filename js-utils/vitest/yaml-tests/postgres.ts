@@ -52,10 +52,7 @@ export interface ConnectOptions {
   setup?: string;
 }
 
-/**
- * A `!factory` for a connection in a fresh schema, dropped on dispose. Without
- * DATABASE_URL it makes `null`, which `query` skips or fails on as asked.
- */
+/* A `!factory` for a connection in a fresh schema */
 export async function connect(
   options: ConnectOptions = {},
 ): Promise<PostgresConnection | null> {
@@ -135,7 +132,6 @@ const QueryParams = z
     db: Connection.nullable(),
     sql: z.string(),
     values: z.array(z.unknown()).optional(),
-    /** What to do when `db` is null because DATABASE_URL isn't set. */
     whenUnavailable: z.enum(["skip", "fail"]).default("skip"),
   })
   .strict();
@@ -166,8 +162,7 @@ const RowsExpected = z
   );
 
 /**
- * Checks the rows of `table` or `sql` against `rows`, on the columns those
- * rows name. Order is ignored unless `ordered` is set.
+ * Checks the rows of `table` or `sql` against `rows`
  */
 export const rows: Verifier = async (expected, { test }) => {
   const parsed = RowsExpected.parse(expected);

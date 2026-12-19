@@ -1,7 +1,7 @@
 // Usage:
 //
 //   fixtures:
-//     db:
+//     db: !factory
 //       call: "@a1liu/js-utils/vitest/yaml-tests/postgres#connect"
 //       args: [{ setup: "CREATE TABLE items (id int, name text)" }]
 //   tests:
@@ -51,21 +51,14 @@ export interface ConnectOptions {
   isolation?: "schema" | "database";
   /** SQL to run in the new schema before the test, e.g. `CREATE TABLE`s. */
   setup?: string;
-  /** What to do without `DATABASE_URL`. Defaults to `skip`. */
-  whenUnavailable?: "skip" | "fail";
 }
 
-/** A fixture for a connection, in a fresh schema or database if asked. */
+/* A `!factory` for a connection in a fresh schema */
 export async function connect(
   options: ConnectOptions = {},
-): Promise<PostgresConnection> {
+): Promise<PostgresConnection | null> {
   const url = process.env.DATABASE_URL;
-  if (!url) {
-    if (options.whenUnavailable === "fail") {
-      throw new Error("DATABASE_URL is not set");
-    }
-    return skip("DATABASE_URL is not set");
-  }
+  if (!url) return null;
 
   const conn = await (async (): Promise<PostgresConnection> => {
     const id = `yaml_test_${crypto.randomUUID().replaceAll("-", "")}`;
@@ -135,11 +128,14 @@ const Connection = z.instanceof(PostgresConnection, {
   message: "expected a connection from postgres#connect",
 });
 
+const WhenUnavailable = z.enum(["skip", "fail"]).default("skip");
+
 const QueryParams = z
   .object({
-    db: Connection,
+    db: Connection.nullable(),
     sql: z.string(),
     values: z.array(z.unknown()).optional(),
+    whenUnavailable: WhenUnavailable,
   })
   .strict();
 
@@ -147,18 +143,30 @@ const QueryParams = z
 export async function query(
   params: z.input<typeof QueryParams>,
 ): Promise<Array<Record<string, unknown>>> {
-  const { db, sql, values } = QueryParams.parse(params);
-  return rowsOf(await db.client.query(sql, values));
+  const { db, sql, values, whenUnavailable } = QueryParams.parse(params);
+  const { client } = available(db, whenUnavailable);
+  return rowsOf(await client.query(sql, values));
+}
+
+/** `db`, or a skip or failure without `DATABASE_URL`, as `whenUnavailable` says. */
+function available(
+  db: PostgresConnection | null,
+  whenUnavailable: z.output<typeof WhenUnavailable>,
+): PostgresConnection {
+  if (db) return db;
+  if (whenUnavailable === "skip") skip("DATABASE_URL is not set");
+  throw new Error("DATABASE_URL is not set");
 }
 
 const RowsExpected = z
   .object({
-    db: Connection,
+    db: Connection.nullable(),
     table: z.string().optional(),
     sql: z.string().optional(),
     values: z.array(z.unknown()).optional(),
     rows: z.array(z.record(z.string(), z.unknown())),
     ordered: z.boolean().default(false),
+    whenUnavailable: WhenUnavailable,
   })
   .strict()
   .refine(
@@ -166,12 +174,15 @@ const RowsExpected = z
     "set exactly one of table or sql",
   );
 
-/** Checks the rows of `table` or `sql` against `rows`. */
+/**
+ * Checks the rows of `table` or `sql` against `rows`
+ */
 export async function rows(
   expected: z.input<typeof RowsExpected>,
 ): Promise<void> {
   const parsed = RowsExpected.parse(expected);
-  const { db, table, values, ordered } = parsed;
+  const { table, values, ordered } = parsed;
+  const db = available(parsed.db, parsed.whenUnavailable);
   const sql =
     parsed.sql ??
     `SELECT * FROM ${table!.split(".").map(pg.escapeIdentifier).join(".")}`;

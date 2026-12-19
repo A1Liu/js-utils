@@ -7,7 +7,7 @@ describe("parseYamlTests", () => {
   it("lists each module once, in first-use order", () => {
     const { modules, fixtures, tests } = parse(`
 fixtures:
-  db: { call: ./db.ts#open, cleanup: ./db.ts#close }
+  db: !factory { call: ./db.ts#open }
 tests:
   - name: one
     steps:
@@ -19,9 +19,8 @@ tests:
 
     expect(modules).toEqual(["./db.ts", "./a.ts", "./b.ts"]);
     expect(fixtures.get("db")).toMatchObject({
-      call: { module: "./db.ts", export: "open" },
-      cleanup: { module: "./db.ts", export: "close" },
-      args: { kind: "array", items: [] },
+      kind: "factory",
+      func: { module: "./db.ts", export: "open" },
     });
     expect(tests[0].steps[1].call).toEqual({
       module: "./b.ts",
@@ -149,11 +148,6 @@ tests:
       /x\.test\.yaml:1:8: tests must be a list/,
     ],
     [
-      "a fixture without a call",
-      `fixtures: { f: { args: [] } }\ntests: [{ name: a, steps: [${step}] }]`,
-      /fixture f needs call/,
-    ],
-    [
       "a bad step id",
       "tests: [{ name: a, steps: [{ id: a.b, call: ./m.ts }] }]",
       /a step id is letters/,
@@ -162,6 +156,26 @@ tests:
       "two steps with one id",
       "tests: [{ name: a, steps: [{ id: s, call: ./m.ts }, { id: s, call: ./m.ts }] }]",
       /two steps have id s/,
+    ],
+    [
+      "an unknown step",
+      "tests: [{ name: t, steps: [{ call: ./m.ts, args: [!from s] }] }]",
+      /x\.test\.yaml:1:57: no earlier step has id s/,
+    ],
+    [
+      "a later step",
+      "tests: [{ name: t, steps: [{ call: ./m.ts, args: [!from s] }, { id: s, call: ./m.ts }] }]",
+      /no earlier step has id s/,
+    ],
+    [
+      "a step's own output",
+      "tests: [{ name: t, steps: [{ id: s, call: ./m.ts, args: [!from s] }] }]",
+      /no earlier step has id s/,
+    ],
+    [
+      "a step output in a fixture",
+      `fixtures: { a: [!from s] }\ntests: [{ name: t, steps: [${step}] }]`,
+      /!from only works in a test's steps/,
     ],
   ])("rejects %s", (_, source, message) => {
     expect(() => parse(source)).toThrow(YamlTestsError);

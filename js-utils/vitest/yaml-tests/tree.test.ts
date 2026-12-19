@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { LineCounter, parseDocument, type Node } from "yaml";
 import {
+  factoryTag,
   fixtureTag,
   fromTag,
   TreeReader,
@@ -14,7 +15,7 @@ const read = (source: string) => {
   const doc = parseDocument(source, {
     merge: true,
     lineCounter,
-    customTags: [fixtureTag, fromTag],
+    customTags: [fixtureTag, factoryTag, fromTag],
   });
   const reader = new TreeReader("x.yaml", doc, lineCounter);
   const root = reader.expectMap(doc.contents as Node, "root");
@@ -81,9 +82,18 @@ describe("TreeReader", () => {
     [
       "a fixture reference",
       "a: !fixture f",
-      /x\.yaml:1:13: !fixture only works in args and expect/,
+      /x\.yaml:1:13: !fixture only works in args, expectations and fixtures/,
     ],
-    ["a step output", "a: !from step", /!from only works in args and expect/],
+    [
+      "a factory",
+      "a: !factory { call: f }",
+      /!factory only works in args, expectations and fixtures/,
+    ],
+    [
+      "a step output",
+      "a: !from step",
+      /!from only works in args, expectations and fixtures/,
+    ],
   ])("fails to decompose %s", (_, source, message) => {
     const { reader, root } = read(source);
 

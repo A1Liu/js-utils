@@ -2,13 +2,12 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { inspect } from "node:util";
 import { test, type TestContext } from "vitest";
-import type { Expr } from "./expr.js";
+import type { Expr, ExprFactory } from "./expr.js";
 import {
   parseYamlTests,
   type ExpectedThrow,
   type Location,
   type ModuleRef,
-  type ParsedFixture,
   type ParsedStep,
   type ParsedTest,
 } from "./parse.js";
@@ -34,12 +33,12 @@ export function defineYamlTests(file: string, modules: Modules): void {
 export async function runTest(
   file: string,
   spec: ParsedTest,
-  fixtures: ReadonlyMap<string, ParsedFixture>,
+  fixtures: ReadonlyMap<string, Expr>,
   modules: Modules,
   test: TestContext,
 ): Promise<void> {
   const restoreEnv = applyEnv(spec.env);
-  const cleanups: Array<() => Promise<unknown>> = [];
+  const cleanups: Array<() => unknown> = [];
   const env = environment(file, fixtures, modules, cleanups);
 
   const errors: Array<unknown> = [];
@@ -69,11 +68,7 @@ export async function runTest(
   if (skipped) test.skip(skipped.note);
 }
 
-/**
- * Runs the steps in order, stopping at the first that fails. With `fails`,
- * that failure passes the test, but not one evaluating a step's args or
- * expectations, so a broken fixture still fails it.
- */
+/** Runs the steps in order, stopping at the first that fails. */
 async function runSteps(
   spec: ParsedTest,
   env: Env,
@@ -88,6 +83,9 @@ async function runSteps(
       if (expr) checks.push([kind, await evaluate(expr, env)]);
     }
 
+    // `fails` is checked here rather than with vitest's `test.fails`, which
+    // would also count a typo'd fixture or a failed cleanup as the expected
+    // failure.
     let output: unknown;
     try {
       output = await runStep(env.file, step, args, checks, modules, test);
@@ -161,31 +159,54 @@ function checkThrow(
 
 export interface Env {
   file: string;
+  fixtures: ReadonlyMap<string, Expr>;
+  /** The instance of a factory, created the first time it's needed. */
+  factory(expr: ExprFactory): Promise<unknown>;
   /** Each earlier step's output, by id. */
   outputs: Map<string, unknown>;
-  /** A fixture's output, made the first time this test needs it. */
-  fixture(name: string): Promise<unknown>;
 }
 
-/** `expr` as plain data. */
-export async function evaluate(expr: Expr, env: Env): Promise<unknown> {
+/**
+ * `expr` as plain data. A fixture is evaluated only where it's referenced, and
+ * afresh each time, so every reference gets its own copy.
+ */
+export async function evaluate(
+  expr: Expr,
+  env: Env,
+  inFixture = false,
+): Promise<unknown> {
   switch (expr.kind) {
     case "value":
       return expr.value;
     case "map": {
       const entries = [];
       for (const [key, value] of expr.entries) {
-        entries.push([key, await evaluate(value, env)]);
+        entries.push([key, await evaluate(value, env, inFixture)]);
       }
       return Object.fromEntries(entries);
     }
     case "array": {
       const items = [];
-      for (const item of expr.items) items.push(await evaluate(item, env));
+      for (const item of expr.items) {
+        items.push(await evaluate(item, env, inFixture));
+      }
       return items;
     }
-    case "fixture":
-      return env.fixture(expr.name);
+    case "fixture": {
+      const fixture = env.fixtures.get(expr.name);
+      if (inFixture || !fixture) {
+        return at(env.file, "fixture", expr.location, async () => {
+          throw new Error(
+            inFixture
+              ? "a fixture can't use other fixtures"
+              : `no fixture named ${expr.name}`,
+          );
+        });
+      }
+      return evaluate(fixture, env, true);
+    }
+    case "factory":
+      return env.factory(expr);
     case "from": {
       let value = env.outputs.get(expr.id);
       for (const [index, key] of expr.path.entries()) {
@@ -206,8 +227,9 @@ async function evaluateList(
   expr: Expr,
   env: Env,
   what: string,
+  inFixture = false,
 ): Promise<Array<unknown>> {
-  const value = await evaluate(expr, env);
+  const value = await evaluate(expr, env, inFixture);
   if (Array.isArray(value)) return value;
   return at(env.file, what, expr.location, async () => {
     throw new TypeError(`${what} must be a list`);
@@ -215,47 +237,46 @@ async function evaluateList(
 }
 
 /**
- * Calls each fixture once for this test, however many times it's referenced,
- * and queues its cleanup.
+ * Calls each factory once for this test, however many times it's referenced,
+ * and disposes its instance with the test's cleanups.
  */
 function environment(
   file: string,
-  fixtures: ReadonlyMap<string, ParsedFixture>,
+  fixtures: ReadonlyMap<string, Expr>,
   modules: Modules,
-  cleanups: Array<() => Promise<unknown>>,
+  cleanups: Array<() => unknown>,
 ): Env {
-  const outputs = new Map<string, Promise<unknown>>();
+  const instances = new Map<ExprFactory, Promise<unknown>>();
 
-  const make = async (fixture: ParsedFixture): Promise<unknown> => {
-    const args = await evaluateList(fixture.args, env, "args");
-    const label = `fixture ${fixture.name}`;
-    return at(file, label, fixture.location, async () => {
-      const output = await lookup(modules, fixture.call)(...args);
-      const cleanup = fixture.cleanup
-        ? () => lookup(modules, fixture.cleanup!)(output)
-        : disposerOf(output);
-      if (cleanup) {
-        cleanups.push(() =>
-          at(file, `cleanup ${fixture.name}`, fixture.location, async () =>
-            cleanup(),
-          ),
+  const create = async (expr: ExprFactory): Promise<unknown> => {
+    const args = await evaluateList(expr.args, env, "factory args", true);
+    return at(file, "factory", expr.location, async () => {
+      const instance = await lookup(modules, expr.func)(...args);
+      if (instance === null || instance === undefined) return instance;
+      const dispose = disposerOf(instance);
+      if (!dispose) {
+        const { module, export: name } = expr.func;
+        throw new TypeError(
+          `${module}#${name} returned neither a Disposable nor an AsyncDisposable`,
         );
       }
-      return output;
+      cleanups.push(dispose);
+      return instance;
     });
   };
 
   const env: Env = {
     file,
-    outputs: new Map(),
-    fixture: (name) => {
-      let output = outputs.get(name);
-      if (!output) {
-        output = make(fixtures.get(name)!);
-        outputs.set(name, output);
+    fixtures,
+    factory: (expr) => {
+      let instance = instances.get(expr);
+      if (!instance) {
+        instance = create(expr);
+        instances.set(expr, instance);
       }
-      return output;
+      return instance;
     },
+    outputs: new Map(),
   };
   return env;
 }

@@ -1,17 +1,19 @@
 fixtures:
-  db:
-    call: &connect "@a1liu/js-utils/vitest/yaml-tests/postgres#connect"
+  db: !factory
+    call: "@a1liu/js-utils/vitest/yaml-tests/postgres#connect"
     args:
       - isolation: "schema"
-        setup: &setup |
+        setup: |
           CREATE TABLE items (id int PRIMARY KEY, name text, added timestamptz);
           INSERT INTO items VALUES (1, 'a', '2026-01-01T00:00:00Z');
 
-  dbIsolated:
-    call: *connect
+  dbIsolated: !factory
+    call: "@a1liu/js-utils/vitest/yaml-tests/postgres#connect"
     args:
       - isolation: "database"
-        setup: *setup
+        setup: |
+          CREATE TABLE items (id int PRIMARY KEY, name text, added timestamptz);
+          INSERT INTO items VALUES (1, 'a', '2026-01-01T00:00:00Z');
 tests:
   - name: DB isolation can run queries
     steps:

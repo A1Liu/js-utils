@@ -18,10 +18,6 @@ export function identity<T>(value: T): T {
   return value;
 }
 
-export function list<T>(...items: Array<T>): Array<T> {
-  return items;
-}
-
 export function readEnv(key: string): string | null {
   return process.env[key] ?? null;
 }

@@ -1,12 +1,14 @@
 import { isMap, isScalar, LineCounter, parseDocument, type Node } from "yaml";
 import {
   parseExpr,
+  parseFixtures,
   type Expr,
   type ModuleRef,
   type ParseContext,
   type Scope,
 } from "./expr.js";
 import {
+  factoryTag,
   fixtureTag,
   fromTag,
   TreeReader,
@@ -18,22 +20,13 @@ export type { ModuleRef } from "./expr.js";
 export type { Location } from "./tree.js";
 export { YamlTestsError } from "./tree.js";
 
-/** A function called with `args` spread. Fixtures and steps are both one. */
-export interface ParsedCall {
+/** A call to `call` with `args` spread, checked against `expect`. */
+export interface ParsedStep {
+  id?: string;
   call: ModuleRef;
   args: Expr;
-  location: Location;
-}
-
-/** Called the first time a test refers to it; `cleanup` gets its output. */
-export interface ParsedFixture extends ParsedCall {
-  name: string;
-  cleanup?: ModuleRef;
-}
-
-export interface ParsedStep extends ParsedCall {
-  id?: string;
   expect?: ParsedExpect;
+  location: Location;
 }
 
 export interface ParsedExpect {
@@ -54,7 +47,7 @@ export interface ParsedTest {
 }
 
 export interface ParsedFile {
-  fixtures: Map<string, ParsedFixture>;
+  fixtures: Map<string, Expr>;
   tests: Array<ParsedTest>;
   /** Every module the file references, in first-use order. */
   modules: Array<string>;
@@ -65,9 +58,12 @@ const FILE = {
   fixtures: "unknown?",
   tests: "unknown",
 } as const;
-const CALL = { call: "string", args: "unknown?" } as const;
-const FIXTURE = { ...CALL, cleanup: "string?" } as const;
-const STEP = { ...CALL, id: "string?", expect: "unknown?" } as const;
+const STEP = {
+  id: "string?",
+  call: "string",
+  args: "unknown?",
+  expect: "unknown?",
+} as const;
 const TEST = {
   name: "string",
   env: "unknown?",
@@ -89,7 +85,7 @@ export function parseYamlTests(source: string, file: string): ParsedFile {
   const doc = parseDocument(source, {
     merge: true,
     lineCounter,
-    customTags: [fixtureTag, fromTag],
+    customTags: [fixtureTag, factoryTag, fromTag],
   });
   if (doc.errors.length > 0) {
     throw new YamlTestsError(`${file}: ${doc.errors[0].message}`);
@@ -98,10 +94,6 @@ export function parseYamlTests(source: string, file: string): ParsedFile {
 
   const reader = new TreeReader(file, doc, lineCounter);
   const root = reader.expectShape(doc.contents, "the file", FILE);
-  const fixtureNodes = root.fixtures
-    ? reader.expectMap(root.fixtures, "fixtures").entries
-    : new Map<string, Node>();
-
   const modules = new Set<string>();
   const ctx: ParseContext = {
     reader,
@@ -110,10 +102,11 @@ export function parseYamlTests(source: string, file: string): ParsedFile {
       modules.add(parsed.module);
       return parsed;
     },
-    fixtures: new Set(fixtureNodes.keys()),
   };
 
-  const fixtures = parseFixtures(ctx, fixtureNodes);
+  const fixtures = root.fixtures
+    ? parseFixtures(ctx, root.fixtures)
+    : new Map<string, Expr>();
   const env = parseEnv(ctx, root.env);
   const tests = reader.expectList(root.tests, "tests");
   if (tests.items.length === 0) {
@@ -123,41 +116,6 @@ export function parseYamlTests(source: string, file: string): ParsedFile {
     fixtures,
     tests: tests.items.map((test) => parseTest(ctx, test, env)),
     modules: [...modules],
-  };
-}
-
-/** Each fixture can use only the fixtures declared above it. */
-function parseFixtures(
-  ctx: ParseContext,
-  nodes: Map<string, Node>,
-): Map<string, ParsedFixture> {
-  const fixtures = new Map<string, ParsedFixture>();
-  const above = new Set<string>();
-  for (const [name, node] of nodes) {
-    const fields = ctx.reader.expectShape(node, `fixture ${name}`, FIXTURE);
-    fixtures.set(name, {
-      name,
-      ...parseCall(ctx, fields, ctx.reader.locate(node), { fixtures: above }),
-      cleanup:
-        fields.cleanup === undefined ? undefined : ctx.ref(fields.cleanup),
-    });
-    above.add(name);
-  }
-  return fixtures;
-}
-
-function parseCall(
-  ctx: ParseContext,
-  fields: { call: string; args?: Node },
-  location: Location,
-  scope: Scope,
-): ParsedCall {
-  return {
-    call: ctx.ref(fields.call),
-    args: fields.args
-      ? parseExpr(ctx, fields.args, scope)
-      : { kind: "array", items: [], location },
-    location,
   };
 }
 
@@ -184,7 +142,7 @@ function parseTest(
   }
   const ids = new Set<string>();
   const steps = nodes.items.map((step) => {
-    const parsed = parseStep(ctx, step, { fixtures: ctx.fixtures, steps: ids });
+    const parsed = parseStep(ctx, step, ids);
     if (parsed.id === undefined) return parsed;
     if (ids.has(parsed.id)) {
       reader.fail(parsed.location, `two steps have id ${parsed.id}`);
@@ -210,9 +168,13 @@ function parseStep(ctx: ParseContext, node: Node, scope: Scope): ParsedStep {
     reader.fail(location, "a step id is letters, digits, _ and -");
   }
   return {
-    ...parseCall(ctx, fields, location, scope),
     id: fields.id,
+    call: ctx.ref(fields.call),
+    args: fields.args
+      ? parseExpr(ctx, fields.args, scope)
+      : { kind: "array", items: [], location },
     expect: fields.expect && parseExpect(ctx, fields.expect, scope),
+    location,
   };
 }
 

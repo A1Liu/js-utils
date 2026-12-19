@@ -1,29 +1,30 @@
-fixtures:
-  ledger:
-    call: ./ledger.ts#openLedger
 tests:
   - name: records deposits
     steps:
+      - id: ledger
+        call: ./ledger.ts#openLedger
       - call: ./ledger.ts#deposit
-        args: [!fixture ledger, &deposits [5, 10]]
+        args: [!from ledger, &deposits [5, 10]]
         expect: { match: { balance: 15 } }
-      - call: ./ledger.ts#rowsOf
-        args: [!fixture ledger]
-        expect: { equal: [{ amount: 5 }, { amount: 10 }] }
+      - call: ./ledger.ts#ledgerRows
+        args: [!from ledger, [{ amount: 5 }, { amount: 10 }]]
       - call: ./ledger.ts
-        args: [!fixture ledger, 2]
+        args: [!from ledger, 2]
 
-  - name: later steps see state after an expected throw
+  - name: later steps still see state after an expected throw
     steps:
+      - id: ledger
+        call: ./ledger.ts#openLedger
       - call: ./ledger.ts#deposit
-        args: [!fixture ledger, [3, -1]]
+        args: [!from ledger, [3, -1]]
         expect: { throws: "bad deposit: -1" }
-      - call: ./ledger.ts#rowsOf
-        args: [!fixture ledger]
-        expect: { equal: [{ amount: 3 }] }
+      - call: ./ledger.ts#ledgerRows
+        args: [!from ledger, [{ amount: 3 }]]
 
   - name: anchors and merge keys work
     steps:
+      - id: ledger
+        call: ./ledger.ts#openLedger
       - <<: { call: ./ledger.ts#deposit }
-        args: [!fixture ledger, *deposits]
-        expect: { equal: { balance: 15, count: 2 } }
+        args: [!from ledger, *deposits]
+        expect: { equal: { balance: 15 } }

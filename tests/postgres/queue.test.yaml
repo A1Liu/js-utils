@@ -1,114 +1,25 @@
 fixtures:
   db: !factory { call: ./queue.ts#connect }
   start: { step: start }
-  done: { status: { value: done } }
 defaults:
   call: ./queue.ts#queue
   params: { db: !fixture db }
 tests:
-  - name: getItem reads an item without touching its status
+  - name: addItem refuses a payload the schema rejects, inserting nothing
     steps:
-      - { id: item, params: { addItem: [!fixture start] } }
-      - params: { getItem: [!from item.id] }
-        expect: { equal: !from item }
+      - params: { addItem: [{ step: 7 }] }
+        expect: { throws: { name: ZodError } }
       - call: &rows "@a1liu/js-utils/vitest/yaml-tests/postgres#rows"
-        params: { table: items, rows: [{ status: queued, attempt_count: 0 }] }
-
-  - name: getItem reads a claimed item, which is how a caller resumes one
-    steps:
-      - { id: item, params: { addItem: [!fixture start] } }
-      - params: { claimNext: [] }
-      - params: { getItem: [!from item.id] }
-        expect: { match: { status: processing, attemptCount: 1 } }
-
-  - name: getItem and updateItem return null when there is no such row
-    steps:
-      - params: { getItem: [&missing 00000000-0000-0000-0000-000000000000] }
-        expect: { equal: null }
-      - params: { updateItem: [*missing, !fixture done] }
-        expect: { equal: null }
-
-  - name: getItem throws on an unparseable payload, leaving the row alone
-    steps:
-      - id: row
-        call: "@a1liu/js-utils/vitest/yaml-tests/postgres#query"
-        params:
-          sql: >-
-            INSERT INTO items (scope, data) VALUES ('', '{"step": 7}')
-            RETURNING id
-      - id: error
-        params: { getItem: [!from row.0.id] }
-        expect: { throws: { name: PgQueueDataError } }
-      - call: ./queue.ts#value
-        params: { value: !from error.cause.name }
-        expect: { equal: ZodError }
-      # A read settles nothing, even one that fails.
-      - call: *rows
-        params: { table: items, rows: [{ status: queued }] }
-
-  - name: updateItem marks a claimed item DONE and returns it
-    steps:
-      - { id: item, params: { addItem: [!fixture start] } }
-      - params: { claimNext: [] }
-      - params: { updateItem: [!from item.id, !fixture done] }
-        expect:
-          match: { id: !from item.id, status: done, data: { step: start } }
-      - call: *rows
-        params: { table: items, rows: [{ status: done }] }
-
-  - name: updateItem writes status and newState together
-    steps:
-      - { id: item, params: { addItem: [!fixture start] } }
-      - id: updated
-        params:
-          updateItem:
-            - !from item.id
-            - { status: { value: failed }, newState: { step: gave up } }
-      - call: ./queue.ts#value
-        params: { value: !from updated.data }
-        expect: { equal: { step: gave up } }
-      - call: *rows
-        params:
-          table: items
-          rows: [{ status: failed, data: { step: gave up } }]
-
-  - name: updateItem re-queues the item at requeueAt
-    steps:
-      - { id: item, params: { addItem: [!fixture start] } }
-      - params: { claimNext: [] }
-      - params:
-          updateItem:
-            - !from item.id
-            - status:
-                value: queued
-                requeueAt: &past 2000-01-01T00:00:00.000Z
-      - call: *rows
-        params: { table: items, rows: [{ entered_queue_at: *past }] }
-      # Due again, so the next claim picks it up on a second attempt.
-      - params: { claimNext: [] }
-        expect: { match: { attemptCount: 2 } }
+        params: { table: items, rows: [] }
 
   - name: updateItem leaves entered_queue_at alone when the item is settled
     steps:
       - { id: item, params: { addItem: [!fixture start] } }
-      - params: { updateItem: [!from item.id, !fixture done] }
+      - params: { updateItem: [!from item.id, { status: { value: done } }] }
       - call: *rows
         params:
           table: items
           rows: [{ entered_queue_at: !from item.enteredQueueAt }]
-
-  - name: updateItem writes the update's error, and reads it back as its message
-    steps:
-      - { id: item, params: { addItem: [!fixture start] } }
-      - params: { claimNext: [] }
-      - params:
-          updateItem:
-            - !from item.id
-            - status: { value: failed }
-              error: { message: 422 unprocessable }
-        expect: { match: { error: 422 unprocessable } }
-      - call: *rows
-        params: { table: items, rows: [{ error: 422 unprocessable }] }
 
   - name: updateItem refuses a newState the schema rejects, writing nothing
     steps:

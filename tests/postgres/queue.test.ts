@@ -18,6 +18,9 @@ const databaseUrl = process.env.DATABASE_URL;
 // Unique per-run table name so concurrent or aborted runs don't collide.
 const TABLE = `pg_queue_test_${Date.now().toString(36)}`;
 
+// A uuid the table never hands out, for the "no such row" cases.
+const MISSING_ID = "00000000-0000-0000-0000-000000000000";
+
 const done: QueueStateUpdate<Payload> = {
   status: { value: QueueStatus.Done },
 };
@@ -392,16 +395,104 @@ describe.skipIf(!databaseUrl)("PgQueue", () => {
     });
   });
 
-  describe("dataSchema", () => {
-    it("refuses a payload it rejects, inserting nothing", async () => {
-      await expect(
-        queue.addItem({ step: 7 } as unknown as Payload),
-      ).rejects.toThrow(z.ZodError);
+  describe("getItem", () => {
+    it("reads an item without touching its status", async () => {
+      const created = await queue.addItem({ step: "start" });
 
-      const { rows } = await pool.query(`SELECT count(*) AS n FROM ${TABLE}`);
-      expect(rows[0].n).toBe("0");
+      const read = await queue.getItem(created.id);
+
+      expect(read).toEqual(created);
+      expect((await getRow(created.id)).status).toBe(QueueStatus.Queued);
+      expect((await getRow(created.id)).attemptCount).toBe(0);
     });
 
+    it("reads a claimed item, which is how a caller resumes one", async () => {
+      const created = await queue.addItem({ step: "start" });
+      await queue.claimNext();
+
+      expect(await queue.getItem(created.id)).toMatchObject({
+        status: QueueStatus.Processing,
+        attemptCount: 1,
+      });
+    });
+
+    it("returns null when there is no such row", async () => {
+      expect(await queue.getItem(MISSING_ID)).toBeNull();
+    });
+
+    it("throws on an unparseable payload, leaving the row alone", async () => {
+      const id = await insertRaw({ step: 7 });
+
+      await expect(queue.getItem(id)).rejects.toThrow(PgQueueDataError);
+      // A read settles nothing, even one that fails.
+      expect((await getRow(id)).status).toBe(QueueStatus.Queued);
+    });
+  });
+
+  describe("updateItem", () => {
+    it("marks a claimed item DONE and returns it", async () => {
+      const created = await queue.addItem({ step: "start" });
+      await queue.claimNext();
+
+      const updated = await queue.updateItem(created.id, done);
+
+      expect(updated).toMatchObject({
+        id: created.id,
+        status: QueueStatus.Done,
+        data: { step: "start" },
+      });
+      expect((await getRow(created.id)).status).toBe(QueueStatus.Done);
+    });
+
+    it("writes status and newState together", async () => {
+      const created = await queue.addItem({ step: "start" });
+
+      const updated = await queue.updateItem(created.id, {
+        status: { value: QueueStatus.Failed },
+        newState: { step: "gave up" },
+      });
+
+      expect(updated?.data).toEqual({ step: "gave up" });
+      const row = await getRow(created.id);
+      expect(row.status).toBe(QueueStatus.Failed);
+      expect(row.data).toEqual({ step: "gave up" });
+    });
+
+    it("re-queues the item at requeueAt", async () => {
+      const created = await queue.addItem({ step: "start" });
+      await queue.claimNext();
+      const requeueAt = new Date(Date.now() - 1000);
+
+      await queue.updateItem(created.id, {
+        status: { value: QueueStatus.Queued, requeueAt },
+      });
+
+      expect((await getRow(created.id)).enteredQueueAt.getTime()).toBe(
+        requeueAt.getTime(),
+      );
+      // Due again, so the next claim picks it up on a second attempt.
+      expect((await queue.claimNext())?.attemptCount).toBe(2);
+    });
+
+    it("writes the update's error, and reads it back as its message", async () => {
+      const created = await queue.addItem({ step: "start" });
+      await queue.claimNext();
+
+      const updated = await queue.updateItem(created.id, {
+        status: { value: QueueStatus.Failed },
+        error: new Error("422 unprocessable"),
+      });
+
+      expect(updated?.error).toBe("422 unprocessable");
+      expect((await getRow(created.id)).error).toBe("422 unprocessable");
+    });
+
+    it("returns null when there is no such row", async () => {
+      expect(await queue.updateItem(MISSING_ID, done)).toBeNull();
+    });
+  });
+
+  describe("dataSchema", () => {
     it("stores what the schema parsed, not what the caller passed", async () => {
       const created = await queue.addItem({
         step: "start",
@@ -429,6 +520,14 @@ describe.skipIf(!databaseUrl)("PgQueue", () => {
       const row = await getRow(id);
       expect(row.status).toBe(QueueStatus.Failed);
       expect(row.error).toContain("does not match the queue's schema");
+    });
+
+    it("keeps the rejection as the error's cause", async () => {
+      const id = await insertRaw({ step: 7 });
+
+      const err = await queue.getItem(id).catch((e) => e);
+
+      expect(err.cause).toBeInstanceOf(z.ZodError);
     });
   });
 

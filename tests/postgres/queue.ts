@@ -34,6 +34,3 @@ export const queue: Step<
     return Reflect.apply(target[method], target, calls[method]!);
   },
 };
-
-/** Outputs `value`, for an `expect` on part of an earlier output. */
-export const value: Step<{ value: unknown }> = { run: (_, { value }) => value };

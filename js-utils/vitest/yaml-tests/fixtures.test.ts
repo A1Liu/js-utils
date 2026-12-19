@@ -184,12 +184,12 @@ tests:
     [
       "a factory without a call",
       "fixtures:\n  f: !factory { args: [] }\ntests: [{ name: t, steps: [{ call: ./m.ts, args: [!fixture f] }] }]",
-      /x\.test\.yaml:2:15: !factory needs call: path#export/,
+      /x\.test\.yaml:2:15: !factory needs call/,
     ],
     [
       "a factory with an unknown key",
       "fixtures:\n  f: !factory { call: ./f.ts, params: 1 }\ntests: [{ name: t, steps: [{ call: ./m.ts, args: [!fixture f] }] }]",
-      /!factory takes only call and args/,
+      /x\.test\.yaml:2:39: !factory doesn't take params/,
     ],
     [
       "a fixture as a whole step",

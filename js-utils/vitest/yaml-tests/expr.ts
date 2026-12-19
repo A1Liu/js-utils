@@ -131,20 +131,15 @@ function parseFactory(
     return reader.fail(location, `${FACTORY} takes a map with call and args`);
   }
 
-  const fields = reader.entriesOf(node);
-  for (const key of fields.keys()) {
-    if (key !== "call" && key !== "args") {
-      reader.fail(location, `${FACTORY} takes only call and args`);
-    }
-  }
-  const call = fields.get("call");
-  if (!call) return reader.fail(location, `${FACTORY} needs call: path#export`);
-  const func = ctx.ref(reader.expectString(call, `${FACTORY} call`));
-
-  const args = fields.get("args");
+  const { call, args } = reader.readShape(
+    { location, entries: reader.entriesOf(node) },
+    FACTORY,
+    { call: "string", args: "unknown?" },
+    { strict: true },
+  );
   return {
     kind: "factory",
-    func,
+    func: ctx.ref(call),
     args: args
       ? parseExpr(ctx, args, "fixtures")
       : { kind: "array", items: [], location },

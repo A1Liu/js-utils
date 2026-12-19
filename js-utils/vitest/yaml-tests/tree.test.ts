@@ -121,6 +121,18 @@ describe("TreeReader", () => {
     expect(reader.expectList(shaped.rest, "rest").items).toHaveLength(1);
   });
 
+  it("ignores keys its shape doesn't name unless strict", () => {
+    const { reader, root } = read("a: { name: x, extra: 1 }\n");
+    const shape = { name: "string" } as const;
+
+    expect(reader.expectShape(at(root, "a"), "a", shape)).toEqual({
+      name: "x",
+    });
+    expect(() =>
+      reader.expectShape(at(root, "a"), "a", shape, { strict: true }),
+    ).toThrow(/x\.yaml:1:22: a doesn't take extra/);
+  });
+
   it.each([
     [
       "a missing field",

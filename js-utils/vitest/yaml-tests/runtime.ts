@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { inspect } from "node:util";
-import { test, type TestContext } from "vitest";
+import { afterAll, beforeAll, describe, test, type TestContext } from "vitest";
 import type { Expr, ExprFactory } from "./expr.js";
 import {
   parseYamlTests,
@@ -19,90 +19,99 @@ type Modules = Record<string, Record<string, unknown>>;
 export function defineYamlTests(file: string, modules: Modules): void {
   const { fixtures, tests } = parseYamlTests(readFileSync(file, "utf8"), file);
   for (const spec of tests) {
-    const register =
+    const suite =
       spec.mode === "skip" || spec.mode === "only"
-        ? test.sequential[spec.mode]
-        : test.sequential;
-    register(spec.name, (context) =>
-      runTest(file, spec, fixtures, modules, context),
-    );
+        ? describe.sequential[spec.mode]
+        : describe.sequential;
+    suite(spec.name, () => {
+      const yamlTest = new YamlTest(file, spec, fixtures, modules);
+      beforeAll(() => yamlTest.setup());
+      afterAll(() => yamlTest.teardown());
+      const register = spec.mode === "fails" ? test.fails : test;
+      register("run", (context) => yamlTest.execute(context));
+    });
   }
 }
 
-/** Runs one parsed test, throwing what fails it. */
-export async function runTest(
-  file: string,
-  spec: ParsedTest,
-  fixtures: ReadonlyMap<string, Expr>,
-  modules: Modules,
-  test: TestContext,
-): Promise<void> {
-  const cleanups: Array<() => unknown> = [];
-  const context: YamlTestContext = {
-    file,
-    name: spec.name,
-    test,
-    state: {},
-    onCleanup: (cleanup) => cleanups.push(cleanup),
-  };
-  const restoreEnv = applyEnv(spec.env);
+/**
+ * One test, split so that only `execute` runs inside the vitest test. Setup and
+ * teardown run in its suite's hooks, so a fixture that won't evaluate or a
+ * cleanup that throws fails the suite even when the test is marked `fails`.
+ */
+export class YamlTest {
+  private readonly cleanups: Array<() => unknown> = [];
+  private readonly state: Record<string, unknown> = {};
+  private restoreEnv?: () => void;
+  private input: unknown;
+  private expected: Array<unknown> = [];
 
-  const errors: Array<unknown> = [];
-  try {
-    const env = environment(file, fixtures, modules, context);
+  constructor(
+    private readonly file: string,
+    private readonly spec: ParsedTest,
+    private readonly fixtures: ReadonlyMap<string, Expr>,
+    private readonly modules: Modules,
+  ) {}
+
+  /** Applies env and evaluates inputs and expectations, calling factories. */
+  async setup(): Promise<void> {
+    const { file, spec, fixtures, modules, cleanups } = this;
+    this.restoreEnv = applyEnv(spec.env);
+    const env = environment(file, fixtures, modules, (cleanup) =>
+      cleanups.push(cleanup),
+    );
     const { runner } = spec;
-    const input =
+    this.input =
       runner.kind === "call"
         ? await evaluateList(runner.args, env, "args")
         : runner.params && (await evaluate(runner.params, env));
-    const expected: Array<unknown> = [];
     for (const verifier of spec.verify) {
-      expected.push(
+      this.expected.push(
         verifier.kind === "throws"
           ? verifier.expected
           : verifier.expected && (await evaluate(verifier.expected, env)),
       );
     }
+  }
 
-    // `fails` is checked here rather than with vitest's `test.fails`, which
-    // would also count a typo'd fixture or a failed cleanup as the expected
-    // failure.
-    let failed = false;
-    try {
-      const outcome = await at(file, "run", spec.location, () =>
-        run(spec, input, modules, context),
+  async execute(test: TestContext): Promise<void> {
+    const { file, spec, modules } = this;
+    const context: YamlTestContext = {
+      file,
+      name: spec.name,
+      test,
+      state: this.state,
+      onCleanup: (cleanup) => this.cleanups.push(cleanup),
+    };
+    const outcome = await at(file, "run", spec.location, () =>
+      run(spec, this.input, modules, context),
+    );
+    const verifyContext: VerifyContext = { ...context, outcome };
+    for (const [index, verifier] of spec.verify.entries()) {
+      await at(file, verifier.kind, verifier.location, () =>
+        verify(verifier, this.expected[index], modules, verifyContext),
       );
-      const verifyContext: VerifyContext = { ...context, outcome };
-      for (const [index, verifier] of spec.verify.entries()) {
-        await at(file, verifier.kind, verifier.location, () =>
-          verify(verifier, expected[index], modules, verifyContext),
-        );
+    }
+  }
+
+  /** Runs every cleanup, last registered first, then restores env. */
+  async teardown(): Promise<void> {
+    const errors: Array<unknown> = [];
+    for (const cleanup of this.cleanups.reverse()) {
+      try {
+        await cleanup();
+      } catch (error) {
+        errors.push(error);
       }
-    } catch (error) {
-      if (spec.mode !== "fails") throw error;
-      failed = true;
     }
-    if (spec.mode === "fails" && !failed) {
-      await at(file, "fails", spec.location, async () => {
-        throw new Error("expected this test to fail, but it passed");
-      });
-    }
-  } catch (error) {
-    errors.push(error);
-  }
+    this.restoreEnv?.();
 
-  for (const cleanup of cleanups.reverse()) {
-    try {
-      await cleanup();
-    } catch (error) {
-      errors.push(error);
+    if (errors.length === 1) throw errors[0];
+    if (errors.length > 1) {
+      throw new AggregateError(
+        errors,
+        `${this.spec.name}: ${errors.length} errors`,
+      );
     }
-  }
-  restoreEnv();
-
-  if (errors.length === 1) throw errors[0];
-  if (errors.length > 1) {
-    throw new AggregateError(errors, `${spec.name}: ${errors.length} errors`);
   }
 }
 
@@ -178,7 +187,7 @@ function environment(
   file: string,
   fixtures: ReadonlyMap<string, Expr>,
   modules: Modules,
-  context: YamlTestContext,
+  onCleanup: (cleanup: () => unknown) => void,
 ): Env {
   const instances = new Map<ExprFactory, Promise<unknown>>();
 
@@ -193,7 +202,7 @@ function environment(
           `${module}#${name} returned neither a Disposable nor an AsyncDisposable`,
         );
       }
-      context.onCleanup(dispose);
+      onCleanup(dispose);
       return instance;
     });
   };

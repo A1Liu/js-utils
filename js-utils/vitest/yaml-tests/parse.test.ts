@@ -272,7 +272,7 @@ tests:
     [
       "todo beside throws",
       "tests: [{ name: a, steps: [{ call: ./m.ts, expect: { todo: true, throws: true } }] }]",
-      /x\.test\.yaml:1:60: put todo in throws: \{ todo: true \}/,
+      /x\.test\.yaml:1:60: a throw's todo goes in throws/,
     ],
     [
       "a todo that isn't a boolean",

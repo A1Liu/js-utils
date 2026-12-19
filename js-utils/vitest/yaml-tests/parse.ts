@@ -235,10 +235,7 @@ function parseExpect(
   }
   const todo = entries.get("todo");
   if (throws && todo) {
-    return reader.fail(
-      reader.locate(todo),
-      "put todo in throws: { todo: true }",
-    );
+    return reader.fail(reader.locate(todo), "a throw's todo goes in throws");
   }
 
   const expr = (key: string) => {

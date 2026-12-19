@@ -52,12 +52,15 @@ export interface ConnectOptions {
   setup?: string;
 }
 
-/** A `!factory` for a connection in a fresh schema, dropped on dispose. */
+/**
+ * A `!factory` for a connection in a fresh schema, dropped on dispose. Without
+ * DATABASE_URL it makes `null`, which `query` skips or fails on as asked.
+ */
 export async function connect(
   options: ConnectOptions = {},
-): Promise<PostgresConnection> {
+): Promise<PostgresConnection | null> {
   const url = process.env.DATABASE_URL;
-  if (!url) throw new Error("DATABASE_URL is not set");
+  if (!url) return null;
 
   const conn = await (async (): Promise<PostgresConnection> => {
     const id = `yaml_test_${crypto.randomUUID().replaceAll("-", "")}`;
@@ -129,15 +132,21 @@ const Connection = z.instanceof(PostgresConnection, {
 
 const QueryParams = z
   .object({
-    db: Connection,
+    db: Connection.nullable(),
     sql: z.string(),
     values: z.array(z.unknown()).optional(),
+    /** What to do when `db` is null because DATABASE_URL isn't set. */
+    whenUnavailable: z.enum(["skip", "fail"]).default("skip"),
   })
   .strict();
 
 /** Runs `sql` and returns its rows, or the last statement's for several. */
-export const query: Runner = async (params) => {
-  const { db, sql, values } = QueryParams.parse(params);
+export const query: Runner = async (params, { test }) => {
+  const { db, sql, values, whenUnavailable } = QueryParams.parse(params);
+  if (!db) {
+    if (whenUnavailable === "skip") test.skip("DATABASE_URL is not set");
+    throw new Error("DATABASE_URL is not set");
+  }
   return rowsOf(await db.client.query(sql, values));
 };
 

@@ -79,7 +79,7 @@ export async function runTest(
         );
       }
     } catch (error) {
-      if (spec.mode !== "fails") throw error;
+      if (spec.mode !== "fails" || isSkip(error)) throw error;
       failed = true;
     }
     if (spec.mode === "fails" && !failed) {
@@ -186,6 +186,7 @@ function environment(
     const args = await evaluateList(expr.args, env, "factory args", true);
     return at(file, "factory", expr.location, async () => {
       const instance = await lookup(modules, expr.func)(...args);
+      if (instance === null || instance === undefined) return instance;
       const dispose = disposerOf(instance);
       if (!dispose) {
         const { module, export: name } = expr.func;
@@ -211,6 +212,11 @@ function environment(
     },
   };
   return env;
+}
+
+/** Whether `error` is what `context.test.skip()` throws to stop a test. */
+function isSkip(error: unknown): boolean {
+  return (error as { code?: unknown } | null)?.code === "VITEST_PENDING";
 }
 
 function disposerOf(value: unknown): (() => unknown) | undefined {
@@ -259,7 +265,10 @@ async function run(
         : await fn(input, context);
     return { ok: true, value };
   } catch (error) {
-    if (!spec.verify.some((verifier) => verifier.kind === "throws")) {
+    if (
+      isSkip(error) ||
+      !spec.verify.some((verifier) => verifier.kind === "throws")
+    ) {
       throw error;
     }
     return { ok: false, error };

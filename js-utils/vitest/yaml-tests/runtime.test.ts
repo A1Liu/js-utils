@@ -12,11 +12,19 @@ const throwingCleanup: Runner = (_, { onCleanup }) => {
   });
 };
 
+const skipError = Object.assign(new Error("skipped"), {
+  code: "VITEST_PENDING",
+});
+
+const skipping: Runner = (_, { test }) => test.skip();
+
 const modules = {
   "./m.ts": {
     add: (a: number, b: number) => a + b,
     id: (value: unknown) => value,
     throwingCleanup,
+    skipping,
+    nothing: () => null,
     notDisposable: () => ({}),
   },
 };
@@ -28,6 +36,31 @@ const run = (source: string, context: TestContext) => {
 };
 
 describe("runTest", () => {
+  it("passes on a factory that makes null", async (context) => {
+    const source = `
+call: ./m.ts#id
+fixtures:
+  none: !factory { call: ./m.ts#nothing }
+tests: [{ name: t, args: [!fixture none], verify: [{ equal: null }] }]
+`;
+
+    await expect(run(source, context)).resolves.toBeUndefined();
+  });
+
+  it.each([
+    ["a throws verifier", "verify: [{ throws: true }]"],
+    ["fails", "fails: true"],
+  ])("lets a runner's skip through %s", async (_, extra) => {
+    const context = {
+      skip: () => {
+        throw skipError;
+      },
+    } as unknown as TestContext;
+    const source = `tests: [{ name: t, runner: ./m.ts#skipping, ${extra} }]`;
+
+    await expect(run(source, context)).rejects.toBe(skipError);
+  });
+
   it("fails on a throwing cleanup and still runs the other cleanups", async (context) => {
     log.length = 0;
     const source = "tests: [{ name: t, runner: ./m.ts#throwingCleanup }]";

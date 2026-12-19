@@ -5,10 +5,12 @@ import {
   type Expr,
   type ModuleRef,
   type ParseContext,
+  type Scope,
 } from "./expr.js";
 import {
   factoryTag,
   fixtureTag,
+  fromTag,
   TreeReader,
   YamlTestsError,
   type Location,
@@ -20,6 +22,7 @@ export { YamlTestsError } from "./tree.js";
 
 /** What a step calls, and with what: `args: x` is `params: { args: x }`. */
 export interface ParsedStep {
+  id?: string;
   call: ModuleRef;
   params?: Expr;
   expect?: ParsedExpect;
@@ -56,6 +59,7 @@ const FILE = {
   tests: "unknown",
 } as const;
 const STEP = {
+  id: "string?",
   call: "string",
   args: "unknown?",
   params: "unknown?",
@@ -82,7 +86,7 @@ export function parseYamlTests(source: string, file: string): ParsedFile {
   const doc = parseDocument(source, {
     merge: true,
     lineCounter,
-    customTags: [fixtureTag, factoryTag],
+    customTags: [fixtureTag, factoryTag, fromTag],
   });
   if (doc.errors.length > 0) {
     throw new YamlTestsError(`${file}: ${doc.errors[0].message}`);
@@ -137,38 +141,57 @@ function parseTest(
   if (nodes.items.length === 0) {
     return reader.fail(nodes.location, "steps must not be empty");
   }
+  const ids = new Set<string>();
+  const steps = nodes.items.map((step) => {
+    const parsed = parseStep(ctx, step, ids);
+    if (parsed.id === undefined) return parsed;
+    if (ids.has(parsed.id)) {
+      reader.fail(parsed.location, `two steps have id ${parsed.id}`);
+    }
+    ids.add(parsed.id);
+    return parsed;
+  });
+
   return {
     name: fields.name,
     location,
     mode: modes[0] ?? "run",
     env: { ...fileEnv, ...parseEnv(ctx, fields.env) },
-    steps: nodes.items.map((step) => parseStep(ctx, step)),
+    steps,
   };
 }
 
-function parseStep(ctx: ParseContext, node: Node): ParsedStep {
+function parseStep(ctx: ParseContext, node: Node, scope: Scope): ParsedStep {
   const { reader } = ctx;
   const fields = reader.expectShape(node, "a step", STEP);
   const location = reader.locate(node);
+  if (fields.id !== undefined && !/^[A-Za-z_][\w-]*$/.test(fields.id)) {
+    reader.fail(location, "a step id is letters, digits, _ and -");
+  }
   if (fields.args && fields.params) {
     reader.fail(location, "a step sets both args and params");
   }
 
-  let params = fields.params && parseExpr(ctx, fields.params);
+  let params = fields.params && parseExpr(ctx, fields.params, scope);
   if (fields.args) {
-    const args = parseExpr(ctx, fields.args);
+    const args = parseExpr(ctx, fields.args, scope);
     const entries = new Map([["args", args]]);
     params = { kind: "map", entries, location: args.location };
   }
   return {
+    id: fields.id,
     call: ctx.ref(fields.call),
     params,
-    expect: fields.expect && parseExpect(ctx, fields.expect),
+    expect: fields.expect && parseExpect(ctx, fields.expect, scope),
     location,
   };
 }
 
-function parseExpect(ctx: ParseContext, node: Node): ParsedExpect {
+function parseExpect(
+  ctx: ParseContext,
+  node: Node,
+  scope: Scope,
+): ParsedExpect {
   const { reader } = ctx;
   const { entries, location } = reader.expectMap(node, "expect");
   const keys = [...entries.keys()];
@@ -182,7 +205,7 @@ function parseExpect(ctx: ParseContext, node: Node): ParsedExpect {
 
   const expr = (key: string) => {
     const value = entries.get(key);
-    return value && parseExpr(ctx, value);
+    return value && parseExpr(ctx, value, scope);
   };
   return {
     equal: expr("equal"),

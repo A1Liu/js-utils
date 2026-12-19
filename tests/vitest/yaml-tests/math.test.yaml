@@ -18,6 +18,26 @@ tests:
         args: [6, 3]
         expect: { equal: 2 }
 
+  - name: uses an earlier step's output
+    steps:
+      - id: split
+        call: ./math.ts#divmod
+        args: [7, 2]
+        expect: { equal: { quotient: 3, remainder: 1 } }
+      - call: ./math.ts#add
+        args: [!from split.quotient, !from split.remainder]
+        expect: { equal: 4 }
+
+  - name: an expected throw is the step's output
+    steps:
+      - id: division
+        call: ./math.ts#divide
+        args: [1, 0]
+        expect: { throws: true }
+      - call: ./math.ts#identity
+        args: [!from division.name]
+        expect: { equal: RangeError }
+
   - name: fails when the value differs
     fails: true
     steps:

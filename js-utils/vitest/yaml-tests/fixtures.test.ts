@@ -17,6 +17,7 @@ const load = (source: string) => {
     file: "x.test.yaml",
     fixtures: parsed.fixtures,
     factory: async (expr) => expr,
+    outputs: new Map(),
   };
   const value = (expr: Expr, inFixture = false) =>
     evaluate(expr, env, inFixture);

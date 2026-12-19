@@ -161,6 +161,36 @@ tests:
       "tests: { name: a }",
       /x\.test\.yaml:1:8: tests must be a list/,
     ],
+    [
+      "a bad step id",
+      "tests: [{ name: a, steps: [{ id: a.b, call: ./m.ts }] }]",
+      /a step id is letters/,
+    ],
+    [
+      "two steps with one id",
+      "tests: [{ name: a, steps: [{ id: s, call: ./m.ts }, { id: s, call: ./m.ts }] }]",
+      /two steps have id s/,
+    ],
+    [
+      "an unknown step",
+      "tests: [{ name: t, steps: [{ call: ./m.ts, args: [!from s] }] }]",
+      /x\.test\.yaml:1:57: no earlier step has id s/,
+    ],
+    [
+      "a later step",
+      "tests: [{ name: t, steps: [{ call: ./m.ts, args: [!from s] }, { id: s, call: ./m.ts }] }]",
+      /no earlier step has id s/,
+    ],
+    [
+      "a step's own output",
+      "tests: [{ name: t, steps: [{ id: s, call: ./m.ts, args: [!from s] }] }]",
+      /no earlier step has id s/,
+    ],
+    [
+      "a step output in a fixture",
+      `fixtures: { a: [!from s] }\ntests: [{ name: t, steps: [${step}] }]`,
+      /!from only works in a test's steps/,
+    ],
   ])("rejects %s", (_, source, message) => {
     expect(() => parse(source)).toThrow(YamlTestsError);
     expect(() => parse(source)).toThrow(message);

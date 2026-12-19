@@ -3,6 +3,7 @@ import { LineCounter, parseDocument, type Node } from "yaml";
 import {
   factoryTag,
   fixtureTag,
+  fromTag,
   TreeReader,
   YamlTestsError,
   type ListNode,
@@ -14,7 +15,7 @@ const read = (source: string) => {
   const doc = parseDocument(source, {
     merge: true,
     lineCounter,
-    customTags: [fixtureTag, factoryTag],
+    customTags: [fixtureTag, factoryTag, fromTag],
   });
   const reader = new TreeReader("x.yaml", doc, lineCounter);
   const root = reader.expectMap(doc.contents as Node, "root");
@@ -87,6 +88,11 @@ describe("TreeReader", () => {
       "a factory",
       "a: !factory { call: f }",
       /!factory only works in args, params, expectations and fixtures/,
+    ],
+    [
+      "a step output",
+      "a: !from step",
+      /!from only works in args, params, expectations and fixtures/,
     ],
   ])("fails to decompose %s", (_, source, message) => {
     const { reader, root } = read(source);

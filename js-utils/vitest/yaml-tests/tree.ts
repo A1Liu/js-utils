@@ -51,11 +51,18 @@ export type Shaped<S extends Shape> = { [K in keyof S]: FieldValue<S[K]> };
 
 export const FIXTURE = "!fixture";
 export const FACTORY = "!factory";
+export const FROM = "!from";
 
 /** Keeps `!fixture name` a plain scalar for the expression builder. */
 export const fixtureTag: ScalarTag = {
   tag: FIXTURE,
   resolve: (name) => name,
+};
+
+/** Keeps `!from id.path` a plain scalar for the expression builder. */
+export const fromTag: ScalarTag = {
+  tag: FROM,
+  resolve: (path) => path,
 };
 
 /** Keeps `!factory` a tagged map for the expression builder. */
@@ -109,10 +116,10 @@ export class TreeReader {
     return { node: target, location };
   }
 
-  /** `unalias`, for structure: fixtures and factories only go in expressions. */
+  /** `unalias`, for structure: `!fixture`, `!factory` and `!from` only go in expressions. */
   resolve(node: Node): { node: Node; location: Location } {
     const { node: target, location } = this.unalias(node);
-    if (target.tag === FIXTURE || target.tag === FACTORY) {
+    if ([FIXTURE, FACTORY, FROM].includes(target.tag ?? "")) {
       return this.fail(
         location,
         `${target.tag} only works in args, params, expectations and fixtures`,

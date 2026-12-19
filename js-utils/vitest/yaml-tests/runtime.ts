@@ -74,6 +74,7 @@ export async function runTest(
         break;
       }
       disposeLater(output);
+      if (step.id !== undefined) env.outputs.set(step.id, output);
     }
     if (spec.mode === "fails" && !failed) {
       await at(file, "fails", spec.location, async () => {
@@ -110,7 +111,7 @@ async function prepare(
   test: TestContext,
 ): Promise<() => unknown> {
   const params = step.params ? await evaluate(step.params, env) : {};
-  return at(env.file, "step", step.location, async () => {
+  return at(env.file, step.id ?? "step", step.location, async () => {
     const ref = step.call;
     if (!isPlainObject(params)) throw new TypeError("params must be a map");
 
@@ -148,7 +149,7 @@ async function runStep(
   test: TestContext,
 ): Promise<unknown> {
   const throws = step.expect?.throws;
-  const outcome = await at(file, "step", step.location, async () => {
+  const outcome = await at(file, step.id ?? "step", step.location, async () => {
     try {
       return { ok: true, value: await invoke() };
     } catch (error) {
@@ -197,6 +198,8 @@ export interface Env {
   fixtures: ReadonlyMap<string, Expr>;
   /** The instance of a factory, created the first time it's needed. */
   factory(expr: ExprFactory): Promise<unknown>;
+  /** Each earlier step's output, by id. */
+  outputs: Map<string, unknown>;
 }
 
 /**
@@ -240,6 +243,19 @@ export async function evaluate(
     }
     case "factory":
       return env.factory(expr);
+    case "from": {
+      let value = env.outputs.get(expr.id);
+      for (const [index, key] of expr.path.entries()) {
+        if (value === null || value === undefined) {
+          const path = [expr.id, ...expr.path.slice(0, index)].join(".");
+          return at(env.file, "from", expr.location, async () => {
+            throw new TypeError(`${path} is ${value}, so it has no ${key}`);
+          });
+        }
+        value = (value as Record<string, unknown>)[key];
+      }
+      return value;
+    }
   }
 }
 
@@ -294,6 +310,7 @@ function environment(
       }
       return instance;
     },
+    outputs: new Map(),
   };
   return env;
 }

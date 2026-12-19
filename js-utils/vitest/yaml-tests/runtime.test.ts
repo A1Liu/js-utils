@@ -121,6 +121,33 @@ tests:
     expect(log).toEqual(["dispose first"]);
   });
 
+  it("gives a step the error it expected", async () => {
+    const source = `
+tests:
+  - name: t
+    steps:
+      - { id: s, call: ./m.ts#fail, expect: { throws: failed } }
+      - { call: ./m.ts#id, args: [!from s.message], expect: { equal: failed } }
+`;
+
+    await expect(run(source)).resolves.toBeUndefined();
+  });
+
+  it("fails on a path through nothing, at the reference", async () => {
+    const source = `
+tests:
+  - name: t
+    steps:
+      - { id: s, call: ./m.ts#nothing }
+      - { call: ./m.ts#id, args: [!from s.a] }
+`;
+    const error = await run(source).catch((error: Error) => error);
+
+    expect(error).toBeInstanceOf(TypeError);
+    expect((error as Error).message).toBe("s is null, so it has no a");
+    expect((error as Error).stack).toContain("x.test.yaml:6:41");
+  });
+
   it("stops at the first failing step", async () => {
     const source = `
 tests:

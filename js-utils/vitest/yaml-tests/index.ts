@@ -17,11 +17,12 @@
 //   tests:
 //     - name: adds
 //       steps:
-//         - call: ./math.ts#add  # a function export gets `args` spread
+//         - id: sum              # a function export gets `args` spread
+//           call: ./math.ts#add
 //           args: [1, !fixture big]
 //           expect: { equal: 1000001 }   # also `match:` and `throws:`
 //         - call: ./rows.ts#rows # a `Step` export gets `run(context, params)`
-//           params: { db: !fixture db, rows: [1000001] }
+//           params: { db: !fixture db, rows: [!from sum] }
 //
 // `args: x` is `params: { args: x }`. A step's Disposable output is disposed
 // after the test, with the factories', last first. Paths are relative to the

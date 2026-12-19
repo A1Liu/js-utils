@@ -38,33 +38,6 @@ tests:
         args: [!from division.name]
         expect: { equal: RangeError }
 
-  - name: fails when the value differs
-    fails: true
-    steps:
-      - args: [1, 2]
-        expect: { equal: 4 }
-
-  - name: fails when an expected throw doesn't happen
-    fails: true
-    steps:
-      - args: [1, 2]
-        expect: { throws: true }
-
-  - name: fails when an unexpected throw happens
-    fails: true
-    steps:
-      - call: ./math.ts#divide
-        args: [1, 0]
-        expect: { equal: 0 }
-
-  - name: fails at a later step
-    fails: true
-    steps:
-      - args: [1, 2]
-        expect: { equal: 3 }
-      - call: ./math.ts#divide
-        args: [1, 0]
-
   - name: keeps non-finite numbers
     steps:
       - args: [.inf, 1]

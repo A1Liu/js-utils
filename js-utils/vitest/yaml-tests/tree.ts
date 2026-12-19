@@ -165,12 +165,11 @@ export class TreeReader {
 
   /**
    * The map `node` refers to, with each field checked against `shape`. Fails on
-   * a key `shape` doesn't name, a missing field that isn't optional, or a field
-   * of the wrong type.
+   * a missing field that isn't optional or a field of the wrong type; keys
+   * `shape` doesn't name are ignored.
    */
   expectShape<S extends Shape>(node: Node, what: string, shape: S): Shaped<S> {
     const map = this.expectMap(node, what);
-    this.expectKeys(map, Object.keys(shape), what);
 
     const fields: Record<string, unknown> = {};
     for (const [key, field] of Object.entries(shape)) {
@@ -194,15 +193,6 @@ export class TreeReader {
     return type === "string"
       ? this.expectString(node, what)
       : this.expectBoolean(node, what);
-  }
-
-  /** Fails on the first key of `map` that isn't in `allowed`. */
-  expectKeys(map: MapNode, allowed: Array<string>, what: string): void {
-    for (const [key, value] of map.entries) {
-      if (!allowed.includes(key)) {
-        this.fail(this.locate(value), `${what} has an unknown key ${key}`);
-      }
-    }
   }
 
   /** `map`'s entries, with merge keys applied. Explicit keys win. */

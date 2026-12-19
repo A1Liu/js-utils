@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { parseRef, parseYamlTests, YamlTestsError } from "./parse.js";
+import type { ExprMap } from "./expr.js";
+import {
+  parseRef,
+  parseYamlTests,
+  YamlTestsError,
+  type ParsedTest,
+} from "./parse.js";
 
 const parse = (source: string) => parseYamlTests(source, "x.test.yaml");
 
@@ -38,6 +44,30 @@ tests:
 `);
 
     expect(tests[0].env).toEqual({ A: "a", B: null });
+  });
+
+  it("keeps defaults apart from steps, for the runtime to merge", () => {
+    const { defaults, tests } = parse(`
+defaults:
+  call: ./m.ts#f
+  params: { a: 1 }
+tests:
+  - name: t
+    steps:
+      - params: { b: 2 }
+      - call: ./m.ts#g
+        args: [1]
+`);
+    const [first, second] = tests[0].steps;
+
+    expect(defaults).toMatchObject({
+      call: { module: "./m.ts", export: "f" },
+      params: { kind: "map" },
+    });
+    expect(first.call).toBeUndefined();
+    expect([...(first.params as ExprMap).entries.keys()]).toEqual(["b"]);
+    expect(second.call).toEqual({ module: "./m.ts", export: "g" });
+    expect([...(second.params as ExprMap).entries.keys()]).toEqual(["args"]);
   });
 
   it("parses expectations", () => {
@@ -88,7 +118,10 @@ tests:
     steps: [{ call: ./m.ts, args: *args }]
 `);
 
-    expect(tests.map((test) => test.steps[0].args.location)).toEqual([
+    const argsOf = ({ steps }: ParsedTest) =>
+      (steps[0].params as ExprMap).entries.get("args")!;
+
+    expect(tests.map((test) => argsOf(test).location)).toEqual([
       { line: 4, column: 41 },
       { line: 6, column: 35 },
     ]);
@@ -113,9 +146,19 @@ tests:
     ["a test without steps", "tests: [{ name: a }]", /a test needs steps/],
     ["empty steps", "tests: [{ name: a, steps: [] }]", /steps must not be/],
     [
-      "a step without a call",
-      "tests: [{ name: a, steps: [{ args: [] }] }]",
-      /a step needs call/,
+      "a step with args and params",
+      "tests: [{ name: a, steps: [{ call: ./m.ts, args: [], params: {} }] }]",
+      /a step sets both args and params/,
+    ],
+    [
+      "defaults with args and params",
+      `defaults: { args: [], params: {} }\ntests: [{ name: a, steps: [${step}] }]`,
+      /defaults sets both args and params/,
+    ],
+    [
+      "a step output in defaults",
+      `defaults: { params: { a: !from s } }\ntests: [{ name: a, steps: [${step}] }]`,
+      /!from only works in a test's steps/,
     ],
     [
       "an empty expect",

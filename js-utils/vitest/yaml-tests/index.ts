@@ -4,7 +4,7 @@
 //   plugins: [yamlTests()],
 //   test: { include: ["**/*.test.yaml"] },
 //
-// A file holds tests that each run steps in order. A step calls a function,
+// A file holds tests that each run steps in order. A step calls an export,
 // and fails if the call throws or `expect` doesn't match, so a custom check
 // is a step that throws:
 //
@@ -14,25 +14,27 @@
 //     db: !factory               # called once per test, disposed after it
 //       call: ./db.ts#open       # returns a Disposable, AsyncDisposable or null
 //       args: [test]
+//   defaults:                    # merged into each step's call and params
+//     call: ./math.ts#add
 //   tests:
 //     - name: adds
 //       steps:
-//         - id: sum
-//           call: ./math.ts#add
+//         - id: sum              # a function export gets `args` spread
 //           args: [1, !fixture big]
 //           expect: { equal: 1000001 }   # also `match:` and `throws:`
-//         - call: ./rows.ts#expectRows
-//           args: [!fixture db, [!from sum]]   # an earlier step's output
+//         - call: ./rows.ts#rows # a `Step` export gets `run(context, params)`
+//           params: { db: !fixture db, rows: [!from sum] }
 //
-// Paths are relative to the YAML file. See `parse.ts` for the full shape.
-// A step calls `skip(note)` to skip its test.
+// `args: x` is `params: { args: x }`. A step's Disposable output is disposed
+// after the test, with the factories', last first. Paths are relative to the
+// YAML file. See `parse.ts` for the full shape and `types.ts` for `Step`.
 
 import { extname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseYamlTests } from "./parse.js";
 
 export { YamlTestsError } from "./parse.js";
-export { skip } from "./skip.js";
+export type * from "./types.js";
 
 export interface YamlTestsOptions {
   /** Which files to transform. Defaults to `*.test.yaml` and `*.test.yml`. */

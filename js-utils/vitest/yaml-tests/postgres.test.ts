@@ -1,6 +1,9 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi, type TestContext } from "vitest";
 import { connect, query, rows } from "./postgres.js";
-import { skipNote } from "./skip.js";
+
+const skipped = new Error("skipped");
+
+const contextWith = (skip: () => never) => ({ skip }) as unknown as TestContext;
 
 describe("postgres without DATABASE_URL", () => {
   afterEach(() => {
@@ -14,22 +17,31 @@ describe("postgres without DATABASE_URL", () => {
   });
 
   it.each([
-    ["a query", () => query({ db: null, sql: "SELECT 1" })],
-    ["a rows check", () => rows({ db: null, table: "items", rows: [] })],
-  ])("skips %s by default", async (_, step) => {
-    const error = await step().catch((error: unknown) => error);
+    ["a query", () => query.run, { db: null, sql: "SELECT 1" }],
+    ["a rows check", () => rows.run, { db: null, table: "items", rows: [] }],
+  ] as const)("skips %s by default", async (_, step, params) => {
+    const skip = vi.fn((): never => {
+      throw skipped;
+    });
 
-    expect(skipNote(error)).toEqual({ note: "DATABASE_URL is not set" });
+    await expect(step()(contextWith(skip), params as never)).rejects.toBe(
+      skipped,
+    );
+    expect(skip).toHaveBeenCalledWith("DATABASE_URL is not set");
   });
 
   it("fails a query when asked", async () => {
-    const error = await query({
-      db: null,
-      sql: "SELECT 1",
-      whenUnavailable: "fail",
-    }).catch((error: unknown) => error);
+    const skip = vi.fn((): never => {
+      throw skipped;
+    });
 
-    expect(error).toEqual(new Error("DATABASE_URL is not set"));
-    expect(skipNote(error)).toBeUndefined();
+    await expect(
+      query.run(contextWith(skip), {
+        db: null,
+        sql: "SELECT 1",
+        whenUnavailable: "fail",
+      }),
+    ).rejects.toThrow("DATABASE_URL is not set");
+    expect(skip).not.toHaveBeenCalled();
   });
 });

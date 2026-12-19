@@ -12,7 +12,7 @@ tests:
         args: [!from ledger, !fixture deposits]
         expect: { match: { balance: 15 } }
       - call: ./ledger.ts#ledgerRows
-        args: [!from ledger, !fixture rows]
+        params: { ledger: !from ledger, rows: !fixture rows }
 
   - name: a step that mutates its fixture
     steps:

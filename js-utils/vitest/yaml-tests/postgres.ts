@@ -8,15 +8,15 @@
 //     - name: inserts
 //       steps:
 //         - call: "@a1liu/js-utils/vitest/yaml-tests/postgres#query"
-//           args: [{ db: !fixture db, sql: "INSERT INTO items VALUES (1, 'a')" }]
+//           params: { db: !fixture db, sql: "INSERT INTO items VALUES (1, 'a')" }
 //         - call: "@a1liu/js-utils/vitest/yaml-tests/postgres#rows"
-//           args: [{ db: !fixture db, table: items, rows: [{ id: 1 }] }]
+//           params: { db: !fixture db, table: items, rows: [{ id: 1 }] }
 
 import stringify from "fast-json-stable-stringify";
 import pg from "pg";
 import { z } from "zod";
-import { expect } from "vitest";
-import { skip } from "./skip.js";
+import type { TestContext } from "vitest";
+import type { Step } from "./types.js";
 
 /** A client whose `search_path` starts with a schema of its own. */
 export class PostgresConnection implements AsyncDisposable {
@@ -140,18 +140,19 @@ const QueryParams = z
   .strict();
 
 /** Runs `sql` and returns its rows, or the last statement's for several. */
-export async function query(
-  params: z.input<typeof QueryParams>,
-): Promise<Array<Record<string, unknown>>> {
-  const { db, sql, values, whenUnavailable } = QueryParams.parse(params);
-  const { client } = available(db, whenUnavailable);
-  return rowsOf(await client.query(sql, values));
-}
+export const query: Step<z.input<typeof QueryParams>> = {
+  async run(context, params) {
+    const { db, sql, values, whenUnavailable } = QueryParams.parse(params);
+    const { client } = available(db, whenUnavailable, context);
+    return rowsOf(await client.query(sql, values));
+  },
+};
 
 /** `db`, or a skip or failure without `DATABASE_URL`, as `whenUnavailable` says. */
 function available(
   db: PostgresConnection | null,
   whenUnavailable: z.output<typeof WhenUnavailable>,
+  { skip }: TestContext,
 ): PostgresConnection {
   if (db) return db;
   if (whenUnavailable === "skip") skip("DATABASE_URL is not set");
@@ -177,31 +178,34 @@ const RowsExpected = z
 /**
  * Checks the rows of `table` or `sql` against `rows`
  */
-export async function rows(
-  expected: z.input<typeof RowsExpected>,
-): Promise<void> {
-  const parsed = RowsExpected.parse(expected);
-  const { table, values, ordered } = parsed;
-  const db = available(parsed.db, parsed.whenUnavailable);
-  const sql =
-    parsed.sql ??
-    `SELECT * FROM ${table!.split(".").map(pg.escapeIdentifier).join(".")}`;
+export const rows: Step<z.input<typeof RowsExpected>> = {
+  async run(context, params) {
+    const parsed = RowsExpected.parse(params);
+    const { table, values, ordered } = parsed;
+    const db = available(parsed.db, parsed.whenUnavailable, context);
+    const sql =
+      parsed.sql ??
+      `SELECT * FROM ${table!.split(".").map(pg.escapeIdentifier).join(".")}`;
 
-  const columns = [...new Set(parsed.rows.flatMap(Object.keys))];
-  const actual = rowsOf(await db.client.query(sql, values)).map((row) =>
-    Object.fromEntries(
-      columns.map((column) => [column, normalize(row[column])]),
-    ),
-  );
-  const wanted = parsed.rows.map((row) =>
-    Object.fromEntries(
-      Object.entries(row).map(([column, value]) => [column, normalize(value)]),
-    ),
-  );
+    const columns = [...new Set(parsed.rows.flatMap(Object.keys))];
+    const actual = rowsOf(await db.client.query(sql, values)).map((row) =>
+      Object.fromEntries(
+        columns.map((column) => [column, normalize(row[column])]),
+      ),
+    );
+    const wanted = parsed.rows.map((row) =>
+      Object.fromEntries(
+        Object.entries(row).map(([column, value]) => [
+          column,
+          normalize(value),
+        ]),
+      ),
+    );
 
-  if (ordered) expect(actual).toEqual(wanted);
-  else expect(sorted(actual)).toEqual(sorted(wanted));
-}
+    if (ordered) context.expect(actual).toEqual(wanted);
+    else context.expect(sorted(actual)).toEqual(sorted(wanted));
+  },
+};
 
 function rowsOf(
   result: pg.QueryResult | Array<pg.QueryResult>,

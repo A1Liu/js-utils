@@ -1,4 +1,4 @@
-import { expect } from "vitest";
+import type { Step } from "@a1liu/js-utils/vitest/yaml-tests";
 
 const events: Array<string> = [];
 
@@ -36,6 +36,8 @@ export function takeEvents(): Array<string> {
   return events.splice(0);
 }
 
-export function rowsOf({ db, rows }: { db: Db; rows: Array<number> }): void {
-  expect(db.rows).toEqual(rows);
-}
+export const rowsOf: Step<{ db: Db; rows: Array<number> }> = {
+  run: ({ expect }, { db, rows }) => {
+    expect(db.rows).toEqual(rows);
+  },
+};

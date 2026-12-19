@@ -7,9 +7,9 @@ tests:
         args: [!from ledger, &deposits [5, 10]]
         expect: { match: { balance: 15 } }
       - call: ./ledger.ts#ledgerRows
-        args: [!from ledger, [{ amount: 5 }, { amount: 10 }]]
+        params: { ledger: !from ledger, rows: [{ amount: 5 }, { amount: 10 }] }
       - call: ./ledger.ts
-        args: [!from ledger, 2]
+        params: { ledger: !from ledger, count: 2 }
 
   - name: later steps still see state after an expected throw
     steps:
@@ -19,7 +19,7 @@ tests:
         args: [!from ledger, [3, -1]]
         expect: { throws: "bad deposit: -1" }
       - call: ./ledger.ts#ledgerRows
-        args: [!from ledger, [{ amount: 3 }]]
+        params: { ledger: !from ledger, rows: [{ amount: 3 }] }
 
   - name: anchors and merge keys work
     steps:

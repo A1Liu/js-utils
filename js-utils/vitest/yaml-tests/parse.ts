@@ -20,13 +20,19 @@ export type { ModuleRef } from "./expr.js";
 export type { Location } from "./tree.js";
 export { YamlTestsError } from "./tree.js";
 
-/** A call to `call` with `args` spread, checked against `expect`. */
-export interface ParsedStep {
-  id?: string;
-  call: ModuleRef;
-  args: Expr;
-  expect?: ParsedExpect;
+/**
+ * What a step calls, and with what: `args: x` is `params: { args: x }`. The
+ * runtime merges each into the file's defaults.
+ */
+export interface ParsedInput {
+  call?: ModuleRef;
+  params?: Expr;
   location: Location;
+}
+
+export interface ParsedStep extends ParsedInput {
+  id?: string;
+  expect?: ParsedExpect;
 }
 
 export interface ParsedExpect {
@@ -48,6 +54,7 @@ export interface ParsedTest {
 
 export interface ParsedFile {
   fixtures: Map<string, Expr>;
+  defaults: ParsedInput;
   tests: Array<ParsedTest>;
   /** Every module the file references, in first-use order. */
   modules: Array<string>;
@@ -56,14 +63,15 @@ export interface ParsedFile {
 const FILE = {
   env: "unknown?",
   fixtures: "unknown?",
+  defaults: "unknown?",
   tests: "unknown",
 } as const;
-const STEP = {
-  id: "string?",
-  call: "string",
+const INPUT = {
+  call: "string?",
   args: "unknown?",
-  expect: "unknown?",
+  params: "unknown?",
 } as const;
+const STEP = { ...INPUT, id: "string?", expect: "unknown?" } as const;
 const TEST = {
   name: "string",
   env: "unknown?",
@@ -107,6 +115,9 @@ export function parseYamlTests(source: string, file: string): ParsedFile {
   const fixtures = root.fixtures
     ? parseFixtures(ctx, root.fixtures)
     : new Map<string, Expr>();
+  const defaults = root.defaults
+    ? parseInput(ctx, root.defaults, "defaults", "defaults")
+    : { location: reader.locate(doc.contents) };
   const env = parseEnv(ctx, root.env);
   const tests = reader.expectList(root.tests, "tests");
   if (tests.items.length === 0) {
@@ -114,6 +125,7 @@ export function parseYamlTests(source: string, file: string): ParsedFile {
   }
   return {
     fixtures,
+    defaults,
     tests: tests.items.map((test) => parseTest(ctx, test, env)),
     modules: [...modules],
   };
@@ -168,12 +180,34 @@ function parseStep(ctx: ParseContext, node: Node, scope: Scope): ParsedStep {
     reader.fail(location, "a step id is letters, digits, _ and -");
   }
   return {
+    ...parseInput(ctx, node, scope, "a step"),
     id: fields.id,
-    call: ctx.ref(fields.call),
-    args: fields.args
-      ? parseExpr(ctx, fields.args, scope)
-      : { kind: "array", items: [], location },
     expect: fields.expect && parseExpect(ctx, fields.expect, scope),
+  };
+}
+
+function parseInput(
+  ctx: ParseContext,
+  node: Node,
+  scope: Scope,
+  what: string,
+): ParsedInput {
+  const { reader } = ctx;
+  const fields = reader.expectShape(node, what, INPUT);
+  const location = reader.locate(node);
+  if (fields.args && fields.params) {
+    reader.fail(location, `${what} sets both args and params`);
+  }
+
+  let params = fields.params && parseExpr(ctx, fields.params, scope);
+  if (fields.args) {
+    const args = parseExpr(ctx, fields.args, scope);
+    const entries = new Map([["args", args]]);
+    params = { kind: "map", entries, location: args.location };
+  }
+  return {
+    call: fields.call === undefined ? undefined : ctx.ref(fields.call),
+    params,
     location,
   };
 }

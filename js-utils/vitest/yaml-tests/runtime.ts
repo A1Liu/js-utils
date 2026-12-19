@@ -8,23 +8,30 @@ import {
   type ExpectedThrow,
   type Location,
   type ModuleRef,
+  type ParsedFile,
+  type ParsedInput,
   type ParsedStep,
   type ParsedTest,
 } from "./parse.js";
-import { skipNote } from "./skip.js";
 import { insertCallerFrame } from "./stack.js";
+import type { Step } from "./types.js";
 
 type Modules = Record<string, Record<string, unknown>>;
 
+/** Queues `value`'s disposal, once, and returns whether it's disposable. */
+type DisposeLater = (value: unknown) => boolean;
+
+type Checks = Array<["equal" | "match", unknown]>;
+
 export function defineYamlTests(file: string, modules: Modules): void {
-  const { fixtures, tests } = parseYamlTests(readFileSync(file, "utf8"), file);
-  for (const spec of tests) {
+  const parsed = parseYamlTests(readFileSync(file, "utf8"), file);
+  for (const spec of parsed.tests) {
     const register =
       spec.mode === "skip" || spec.mode === "only"
         ? test.sequential[spec.mode]
         : test.sequential;
     register(spec.name, (context) =>
-      runTest(file, spec, fixtures, modules, context),
+      runTest(file, spec, parsed, modules, context),
     );
   }
 }
@@ -33,91 +40,143 @@ export function defineYamlTests(file: string, modules: Modules): void {
 export async function runTest(
   file: string,
   spec: ParsedTest,
-  fixtures: ReadonlyMap<string, Expr>,
+  { fixtures, defaults }: Pick<ParsedFile, "fixtures" | "defaults">,
   modules: Modules,
   test: TestContext,
 ): Promise<void> {
   const restoreEnv = applyEnv(spec.env);
-  const cleanups: Array<() => unknown> = [];
-  const env = environment(file, fixtures, modules, cleanups);
+  const disposals = new Map<unknown, () => unknown>();
+  const disposeLater: DisposeLater = (value) => {
+    const dispose = disposerOf(value);
+    if (dispose && !disposals.has(value)) disposals.set(value, dispose);
+    return dispose !== undefined;
+  };
+  const env = environment(file, fixtures, modules, disposeLater);
 
   const errors: Array<unknown> = [];
   try {
-    await runSteps(spec, env, modules, test);
+    let failed = false;
+    for (const step of spec.steps) {
+      const invoke = await prepare(step, defaults, env, modules, test);
+      const checks: Checks = [];
+      for (const kind of ["equal", "match"] as const) {
+        const expr = step.expect?.[kind];
+        if (expr) checks.push([kind, await evaluate(expr, env)]);
+      }
+
+      // `fails` is checked here rather than with vitest's `test.fails`, which
+      // would also count a typo'd fixture or a failed cleanup as the expected
+      // failure.
+      let output: unknown;
+      try {
+        output = await runStep(file, step, invoke, checks, test);
+      } catch (error) {
+        if (spec.mode !== "fails" || isSkip(error)) throw error;
+        failed = true;
+        break;
+      }
+      disposeLater(output);
+      if (step.id !== undefined) env.outputs.set(step.id, output);
+    }
+    if (spec.mode === "fails" && !failed) {
+      await at(file, "fails", spec.location, async () => {
+        throw new Error("expected this test to fail, but it passed");
+      });
+    }
   } catch (error) {
     errors.push(error);
   }
-  for (const cleanup of cleanups.reverse()) {
+
+  for (const dispose of [...disposals.values()].reverse()) {
     try {
-      await cleanup();
+      await dispose();
     } catch (error) {
       errors.push(error);
     }
   }
   restoreEnv();
 
-  const failures = errors.filter((error) => !skipNote(error));
-  if (failures.length === 1) throw failures[0];
-  if (failures.length > 1) {
-    throw new AggregateError(
-      failures,
-      `${spec.name}: ${failures.length} errors`,
-    );
+  if (errors.length === 1) throw errors[0];
+  if (errors.length > 1) {
+    throw new AggregateError(errors, `${spec.name}: ${errors.length} errors`);
   }
-  const skipped = errors.map(skipNote).find(Boolean);
-  if (skipped) test.skip(skipped.note);
 }
 
-/** Runs the steps in order, stopping at the first that fails. */
-async function runSteps(
-  spec: ParsedTest,
+/**
+ * The step's call, with its params merged into the file's defaults: a
+ * function gets `args` spread, and a `Step` gets the context and every param.
+ */
+async function prepare(
+  step: ParsedStep,
+  defaults: ParsedInput,
   env: Env,
   modules: Modules,
   test: TestContext,
-): Promise<void> {
-  for (const step of spec.steps) {
-    const args = await evaluateList(step.args, env, "args");
-    const checks: Array<["equal" | "match", unknown]> = [];
-    for (const kind of ["equal", "match"] as const) {
-      const expr = step.expect?.[kind];
-      if (expr) checks.push([kind, await evaluate(expr, env)]);
-    }
+): Promise<() => unknown> {
+  const params = merge(
+    defaults.params ? await evaluate(defaults.params, env) : {},
+    step.params ? await evaluate(step.params, env) : {},
+  );
+  return at(env.file, step.id ?? "step", step.location, async () => {
+    const ref = step.call ?? defaults.call;
+    if (!ref) throw new Error("this step has no call, and there's no default");
+    if (!isPlainObject(params)) throw new TypeError("params must be a map");
 
-    // `fails` is checked here rather than with vitest's `test.fails`, which
-    // would also count a typo'd fixture or a failed cleanup as the expected
-    // failure.
-    let output: unknown;
-    try {
-      output = await runStep(env.file, step, args, checks, modules, test);
-    } catch (error) {
-      if (spec.mode !== "fails" || skipNote(error)) throw error;
-      return;
+    const target = modules[ref.module]?.[ref.export];
+    const name = `${ref.module}#${ref.export}`;
+    if (typeof target === "function") {
+      const { args = [], ...rest } = params;
+      if (Object.keys(rest).length > 0) {
+        throw new TypeError(`${name} is a function, so it takes args`);
+      }
+      if (!Array.isArray(args)) throw new TypeError("args must be a list");
+      return () => target(...args);
     }
-    if (step.id !== undefined) env.outputs.set(step.id, output);
-  }
+    if (typeof (target as Partial<Step> | undefined)?.run === "function") {
+      return () => (target as Step).run(test, params);
+    }
+    throw new TypeError(
+      `${name} is neither a function nor an object with a run method`,
+    );
+  });
+}
 
-  if (spec.mode === "fails") {
-    await at(env.file, "fails", spec.location, async () => {
-      throw new Error("expected this test to fail, but it passed");
-    });
-  }
+/** `over` on top of `base`, combining plain objects at every level. */
+function merge(base: unknown, over: unknown): unknown {
+  if (!isPlainObject(base) || !isPlainObject(over)) return over;
+  const keys = new Set([...Object.keys(base), ...Object.keys(over)]);
+  return Object.fromEntries(
+    [...keys].map((key) => [
+      key,
+      !Object.hasOwn(over, key)
+        ? base[key]
+        : Object.hasOwn(base, key)
+          ? merge(base[key], over[key])
+          : over[key],
+    ]),
+  );
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  if (typeof value !== "object" || value === null) return false;
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
 }
 
 /** The step's output: what the call returned, or what it threw if expected. */
 async function runStep(
   file: string,
   step: ParsedStep,
-  args: Array<unknown>,
-  checks: Array<["equal" | "match", unknown]>,
-  modules: Modules,
+  invoke: () => unknown,
+  checks: Checks,
   test: TestContext,
 ): Promise<unknown> {
   const throws = step.expect?.throws;
   const outcome = await at(file, step.id ?? "step", step.location, async () => {
     try {
-      return { ok: true, value: await lookup(modules, step.call)(...args) };
+      return { ok: true, value: await invoke() };
     } catch (error) {
-      if (throws === undefined || skipNote(error)) throw error;
+      if (throws === undefined || isSkip(error)) throw error;
       return { ok: false, value: error };
     }
   });
@@ -244,7 +303,7 @@ function environment(
   file: string,
   fixtures: ReadonlyMap<string, Expr>,
   modules: Modules,
-  cleanups: Array<() => unknown>,
+  disposeLater: DisposeLater,
 ): Env {
   const instances = new Map<ExprFactory, Promise<unknown>>();
 
@@ -253,14 +312,12 @@ function environment(
     return at(file, "factory", expr.location, async () => {
       const instance = await lookup(modules, expr.func)(...args);
       if (instance === null || instance === undefined) return instance;
-      const dispose = disposerOf(instance);
-      if (!dispose) {
+      if (!disposeLater(instance)) {
         const { module, export: name } = expr.func;
         throw new TypeError(
           `${module}#${name} returned neither a Disposable nor an AsyncDisposable`,
         );
       }
-      cleanups.push(dispose);
       return instance;
     });
   };
@@ -279,6 +336,11 @@ function environment(
     outputs: new Map(),
   };
   return env;
+}
+
+/** Whether `error` is what `context.skip()` throws to stop a test. */
+function isSkip(error: unknown): boolean {
+  return (error as { code?: unknown } | null)?.code === "VITEST_PENDING";
 }
 
 function disposerOf(value: unknown): (() => unknown) | undefined {

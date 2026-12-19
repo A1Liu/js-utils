@@ -1,4 +1,4 @@
-import { expect } from "vitest";
+import type { Step } from "@a1liu/js-utils/vitest/yaml-tests";
 
 interface Ledger {
   rows: Array<{ amount: number }>;
@@ -20,13 +20,18 @@ export function deposit(
   return { balance: ledger.rows.reduce((sum, row) => sum + row.amount, 0) };
 }
 
-export function ledgerRows(
-  ledger: Ledger,
-  expected: Array<{ amount: number }>,
-): void {
-  expect(ledger.rows).toEqual(expected);
-}
+export const ledgerRows: Step<{
+  ledger: Ledger;
+  rows: Array<{ amount: number }>;
+}> = {
+  run: ({ expect }, { ledger, rows }) => {
+    expect(ledger.rows).toEqual(rows);
+  },
+};
 
-export default function count(ledger: Ledger, expected: number): void {
-  expect(ledger.rows.length).toBe(expected);
-}
+const count: Step<{ ledger: Ledger; count: number }> = {
+  run: ({ expect }, { ledger, count }) => {
+    expect(ledger.rows.length).toBe(count);
+  },
+};
+export default count;

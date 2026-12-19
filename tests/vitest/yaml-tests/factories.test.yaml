@@ -12,7 +12,7 @@ tests:
         args: [!fixture db, 1]
         expect: { equal: 1 }
       - call: ./factories.ts#rowsOf
-        args: [{ db: !fixture db, rows: [1] }]
+        params: { db: !fixture db, rows: [1] }
 
   - name: disposes the instance after the test
     steps:
@@ -35,3 +35,16 @@ tests:
       - call: ./factories.ts#takeEvents
         expect:
           equal: [open main, close main, open async, close async]
+
+  - name: disposes what a step returns, last first
+    steps:
+      - call: ./factories.ts#openDb
+        args: [step]
+      - call: ./factories.ts#insert
+        args: [!fixture db, 1]
+
+  - name: has disposed the step's output
+    steps:
+      - call: ./factories.ts#takeEvents
+        expect:
+          equal: [open step, open main, close main, close step]

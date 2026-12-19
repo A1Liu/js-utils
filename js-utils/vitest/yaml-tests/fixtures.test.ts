@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
-import type { Expr, ExprFactory } from "./expr.js";
-import { parseYamlTests, YamlTestsError, type ParsedTest } from "./parse.js";
+import type { Expr, ExprFactory, ExprMap } from "./expr.js";
+import {
+  parseYamlTests,
+  YamlTestsError,
+  type ParsedStep,
+  type ParsedTest,
+} from "./parse.js";
 import { evaluate, type Env } from "./runtime.js";
 
 const parse = (source: string) => parseYamlTests(source, "x.test.yaml");
@@ -19,7 +24,11 @@ const load = (source: string) => {
   return { ...parsed, value };
 };
 
-const argsOf = ({ steps }: ParsedTest): Expr => steps[0].args;
+/** A step's `args`, which parse to its params' `args` entry. */
+const argsIn = ({ params }: ParsedStep): Expr =>
+  (params as ExprMap).entries.get("args")!;
+
+const argsOf = ({ steps }: ParsedTest): Expr => argsIn(steps[0]);
 
 describe("fixtures", () => {
   it("resolves references in args and expectations", async () => {
@@ -38,9 +47,9 @@ tests:
 `);
     const [call, check] = tests[0].steps;
 
-    expect(await value(call.args)).toEqual([{ name: "a" }, 2]);
+    expect(await value(argsIn(call))).toEqual([{ name: "a" }, 2]);
     expect(await value(call.expect!.equal!)).toEqual({ name: "a" });
-    expect(await value(check.args)).toEqual({ name: "a" });
+    expect(await value(argsIn(check))).toEqual({ name: "a" });
   });
 
   it("evaluates each reference to its own copy", async () => {

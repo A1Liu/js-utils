@@ -78,10 +78,13 @@ tests:
       - equal: [{ n: 1 }]
 
   - name: remembers this test's schema
-    call: ./postgres.ts#rememberSchema
-    args: [!fixture db]
+    runner: ./postgres.ts#rememberSchema
+    params: { db: !fixture db }
+    verify:
+      - equal: true
 
   - name: drops the schema after the test
-    call: ./postgres.ts#rememberedSchemaExists
+    runner: ./postgres.ts#rememberedSchemaExists
+    params: { db: !fixture db }
     verify:
       - equal: false

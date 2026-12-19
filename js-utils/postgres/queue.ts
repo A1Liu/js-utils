@@ -159,33 +159,23 @@ CREATE INDEX ${quoteIdent(`${table}_scope_status_entered_queue_at_idx`)}
 `;
 }
 
-// Every statement here hands back the whole row, under the field names
-// `PgQueueItem` uses. `updated_at` is left out: it is the claim's own clock,
-// written but never read.
+// Every statement here hands back the whole row, except for updated_at
 const COLUMNS = raw(`
-        id AS "id",
-        scope AS "scope",
-        data AS "data",
-        status AS "status",
-        entered_queue_at AS "enteredQueueAt",
-        attempt_count AS "attemptCount",
-        error AS "error"`);
+    id AS "id",
+    scope AS "scope",
+    data AS "data",
+    status AS "status",
+    entered_queue_at AS "enteredQueueAt",
+    attempt_count AS "attemptCount",
+    error AS "error"
+`);
 
-// A row as Postgres hands it back: a `PgQueueItem` whose `data` has not been
-// through `dataSchema` yet.
+// Raw queue row from PG
 type QueueRow = Omit<PgQueueItem, "data"> & { data: unknown };
 
 /**
  * A Postgres-backed work queue using `SELECT ... FOR UPDATE SKIP LOCKED` for
  * exclusive, concurrency-safe claims.
- *
- * The table name is configurable, but the queue's columns are fixed:
- * `id`, `scope`, `data`, `status`, `entered_queue_at`, `updated_at`,
- * `attempt_count`, `error`.
- *
- * `processNext` is the whole job -- claim, run, settle -- for a caller that
- * wants one. A caller that needs the three apart, because what it does between
- * them is its own business, has `claimNext`, `getItem` and `updateItem`.
  */
 export class PgQueue<T = unknown> {
   private readonly client: PgQueueClient;
@@ -201,11 +191,8 @@ export class PgQueue<T = unknown> {
   }
 
   /**
-   * Insert a new queued item and return it. The row's `id` comes from the
-   * table's default. Pass `enqueueAt` to defer the item until that time.
-   *
-   * `data` is parsed before the insert, so a payload the queue could not read
-   * back never reaches the table.
+   * Insert a new queued item and return it.
+   * Pass `enqueueAt` to defer the item until that time.
    */
   async addItem(
     data: T,
@@ -233,10 +220,7 @@ export class PgQueue<T = unknown> {
     return this.parseRow(rows[0]!);
   }
 
-  /**
-   * Read one item by id, leaving its status alone. Returns null when there is
-   * no such row.
-   */
+  /** Read one item by id, or null if not found */
   async getItem(id: string): Promise<PgQueueItem<T> | null> {
     const rows = await this.query(sql`
       SELECT ${COLUMNS}
@@ -249,13 +233,9 @@ export class PgQueue<T = unknown> {
   }
 
   /**
-   * Atomically claim the oldest due item and hand it back, PROCESSING and
-   * unsettled. Returns null when the queue is empty.
-   *
-   * For a caller that cannot say an item's fate by the time it returns from a
-   * handler -- one that hands the work to something else, or settles several
-   * items at once. Nothing else will settle the item, so the caller owes it an
-   * `updateItem`; until then it is a claim no other worker can take.
+   * Atomically claim the oldest due item, w/ status=PROCESSING.
+   * Returns null when queue is empty. Must be handled, else the item
+   * remain permanenly stuck in PROCESSING.
    */
   async claimNext(opts?: { scope?: string }): Promise<PgQueueItem<T> | null> {
     const row = await this.claim(opts?.scope ?? this.scope);
@@ -264,8 +244,6 @@ export class PgQueue<T = unknown> {
     try {
       return this.parseRow(row);
     } catch (err) {
-      // It will not parse on a later attempt either, and an item left
-      // PROCESSING is a claim nothing clears.
       await this.writeUpdate(row.id, {
         status: { value: QueueStatus.Failed },
         error: asError(err),
@@ -275,12 +253,8 @@ export class PgQueue<T = unknown> {
   }
 
   /**
-   * Write an item's fate directly: DONE/FAILED, or re-queued at `requeueAt`,
-   * optionally replacing `data` with `newState`. Returns the updated item, or
-   * null when there is no row with that id.
-   *
-   * The other half of `claimNext`, and the same write `processNext` makes from
-   * what a handler returns.
+   * Update a queue item's status, requeue time, and data.
+   * Returns the updated item, or null if the ID doesn't exist.
    */
   async updateItem(
     id: string,
@@ -291,17 +265,9 @@ export class PgQueue<T = unknown> {
   }
 
   /**
-   * Claim the next due item and run `handler` on it. The handler's returned
-   * `QueueStateUpdate` decides the item's fate: DONE/FAILED, or re-queued at
-   * `requeueAt`, optionally replacing the item's `data` with `newState`. On a
-   * thrown error the item is marked FAILED. When `scope` is given, only items
-   * in that scope are considered. Returns the claimed item, or null when the
-   * queue is empty.
-   *
-   * An item whose stored `data` does not parse is marked FAILED -- no handler
-   * can be run on it -- and the `PgQueueDataError` is thrown rather than
-   * swallowed, since a payload the schema rejects usually means the two sides
-   * of the queue disagree about what it carries.
+   * @deprecated
+   * Claim the next due item and run `handler` on it. Updates the item based
+   * on the `handler` return value.
    */
   async processNext(
     handler: PgQueueItemHandler<T>,

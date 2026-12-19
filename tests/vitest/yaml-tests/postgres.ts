@@ -12,19 +12,24 @@ const connection = (
   { test }: YamlTestContext,
 ): PostgresConnection => db ?? test.skip("DATABASE_URL is not set");
 
-export const rememberSchema: Runner<{ db: PostgresConnection | null }> = (
+/** Remembers the test's own schema, and whether it's one `connect` made. */
+export const rememberSchema: Runner<{ db: PostgresConnection | null }> = async (
   { db },
   context,
 ) => {
-  connection(db, context);
-  // TODO: get search path from Postgres to fix this test
-  // remembered = db.schema;
+  const { rows } = await connection(db, context).client.query<{
+    schema: string;
+  }>("SELECT current_schema() AS schema");
+  remembered = rows[0].schema;
+  return remembered.startsWith("yaml_test_");
 };
 
 export const rememberedSchemaExists: Runner<{
   db: PostgresConnection | null;
 }> = async ({ db }, context) => {
-  const { rows } = await connection(db, context).client.query(
+  const { client } = connection(db, context);
+  if (!remembered) throw new Error("no schema was remembered");
+  const { rows } = await client.query(
     "SELECT 1 FROM pg_namespace WHERE nspname = $1",
     [remembered],
   );

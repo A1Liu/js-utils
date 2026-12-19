@@ -1,3 +1,5 @@
+import type { Runner } from "@a1liu/js-utils/vitest/yaml-tests";
+
 export function add(a: number, b: number): number {
   return a + b;
 }
@@ -19,3 +21,7 @@ export function append<T>(list: Array<T>, item: T): Array<T> {
   list.push(item);
   return list;
 }
+
+export const adding: Runner = () => ({
+  run: (a, b) => (a as number) + (b as number),
+});

@@ -24,7 +24,7 @@ const argsOf = ({ runner }: ParsedTest): Expr => {
 };
 
 describe("fixtures", () => {
-  it("resolves references in args, params and expectations", async () => {
+  it("resolves references in args and expectations", async () => {
     const { tests, value } = load(`
 call: ./m.ts
 fixtures:
@@ -39,7 +39,7 @@ tests:
         expected: { users: [!fixture user] }
   - name: runner
     runner: ./h.ts
-    params: !fixture user
+    args: [!fixture user]
 `);
     const expected = [];
     for (const verifier of tests[0].verify) {
@@ -51,9 +51,8 @@ tests:
 
     expect(await value(argsOf(tests[0]))).toEqual([{ name: "a" }, 2]);
     expect(expected).toEqual([{ name: "a" }, { users: [{ name: "a" }] }]);
-    expect(runner.kind === "runner" && (await value(runner.params!))).toEqual({
-      name: "a",
-    });
+    expect(runner.kind).toBe("runner");
+    expect(await value(runner.args)).toEqual([{ name: "a" }]);
   });
 
   it("evaluates each reference to its own copy", async () => {
@@ -203,7 +202,7 @@ tests:
     [
       "a fixture as a whole verifier",
       "call: ./m.ts\nfixtures:\n  check: { equal: 1 }\ntests: [{ name: a, verify: [!fixture check] }]",
-      /x\.test\.yaml:4:38: !fixture only works in args, params, expectations and fixtures/,
+      /x\.test\.yaml:4:38: !fixture only works in args, expectations and fixtures/,
     ],
     [
       "a fixture as a call",

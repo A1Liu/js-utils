@@ -20,11 +20,18 @@ export interface VerifyContext extends YamlTestContext {
   outcome: RunOutcome;
 }
 
-/** Called with a test's `params`; its return value is the run's outcome. */
-export type Runner<Params = unknown> = (
-  params: Params,
-  context: YamlTestContext,
-) => unknown;
+/** Runs a test: `run` gets the test's `args`, and returns the run's outcome. */
+export interface TestRunner {
+  run(...args: Array<unknown>): unknown;
+}
+
+/**
+ * Makes a `TestRunner` for one test: a class constructed with the test's
+ * context, or a function called with it.
+ */
+export type Runner =
+  | (new (context: YamlTestContext) => TestRunner)
+  | ((context: YamlTestContext) => TestRunner | Promise<TestRunner>);
 
 /** Throws (e.g. via `context.test.expect`) when the run doesn't match. */
 export type Verifier<Expected = unknown> = (

@@ -1,4 +1,4 @@
-runner: ./ledger.ts#runLedger
+runner: ./ledger.ts#Ledger
 fixtures:
   deposits: [5, 10]
   rows:
@@ -6,7 +6,7 @@ fixtures:
     - { amount: 10 }
 tests:
   - name: passes fixtures to runners and verifiers
-    params: { deposits: !fixture deposits }
+    args: [{ deposits: !fixture deposits }]
     verify:
       - match: { balance: 15 }
       - verifier: ./ledger.ts#ledgerRows

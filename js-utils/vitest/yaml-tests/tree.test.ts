@@ -81,12 +81,12 @@ describe("TreeReader", () => {
     [
       "a fixture reference",
       "a: !fixture f",
-      /x\.yaml:1:13: !fixture only works in args, params, expectations and fixtures/,
+      /x\.yaml:1:13: !fixture only works in args, expectations and fixtures/,
     ],
     [
       "a factory",
       "a: !factory { call: f }",
-      /!factory only works in args, params, expectations and fixtures/,
+      /!factory only works in args, expectations and fixtures/,
     ],
   ])("fails to decompose %s", (_, source, message) => {
     const { reader, root } = read(source);

@@ -7,7 +7,7 @@
 //   runner: "@a1liu/js-utils/vitest/yaml-tests/postgres#query"
 //   tests:
 //     - name: inserts
-//       params: { db: !fixture db, sql: "INSERT INTO items VALUES (1, 'a')" }
+//       args: [{ db: !fixture db, sql: "INSERT INTO items VALUES (1, 'a')" }]
 //       verify:
 //         - verifier: "@a1liu/js-utils/vitest/yaml-tests/postgres#rows"
 //           expected: { db: !fixture db, table: items, rows: [{ id: 1 }] }
@@ -136,10 +136,12 @@ const QueryParams = z
   .strict();
 
 /** Runs `sql` and returns its rows, or the last statement's for several. */
-export const query: Runner = async (params) => {
-  const { db, sql, values } = QueryParams.parse(params);
-  return rowsOf(await db.client.query(sql, values));
-};
+export const query: Runner = () => ({
+  run: async (params: unknown) => {
+    const { db, sql, values } = QueryParams.parse(params);
+    return rowsOf(await db.client.query(sql, values));
+  },
+});
 
 const RowsExpected = z
   .object({

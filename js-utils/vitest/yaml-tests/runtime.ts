@@ -12,7 +12,12 @@ import {
   type ParsedVerifier,
 } from "./parse.js";
 import { insertCallerFrame } from "./stack.js";
-import type { RunOutcome, VerifyContext, YamlTestContext } from "./types.js";
+import type {
+  RunOutcome,
+  TestRunner,
+  VerifyContext,
+  YamlTestContext,
+} from "./types.js";
 
 type Modules = Record<string, Record<string, unknown>>;
 
@@ -50,11 +55,7 @@ export async function runTest(
   const errors: Array<unknown> = [];
   try {
     const env = environment(file, fixtures, modules, context);
-    const { runner } = spec;
-    const input =
-      runner.kind === "call"
-        ? await evaluateList(runner.args, env, "args")
-        : runner.params && (await evaluate(runner.params, env));
+    const args = await evaluateList(spec.runner.args, env, "args");
     const expected: Array<unknown> = [];
     for (const verifier of spec.verify) {
       expected.push(
@@ -70,7 +71,7 @@ export async function runTest(
     let failed = false;
     try {
       const outcome = await at(file, "run", spec.location, () =>
-        run(spec, input, modules, context),
+        run(spec, args, modules, context),
       );
       const verifyContext: VerifyContext = { ...context, outcome };
       for (const [index, verifier] of spec.verify.entries()) {
@@ -243,27 +244,47 @@ async function at<T>(
   }
 }
 
-/** `input` is the evaluated args for a call, or params for a runner. */
 async function run(
   spec: ParsedTest,
-  input: unknown,
+  args: Array<unknown>,
   modules: Modules,
   context: YamlTestContext,
 ): Promise<RunOutcome> {
   const { runner } = spec;
-  const fn = lookup(modules, runner.ref);
+  const fn =
+    runner.kind === "call"
+      ? lookup(modules, runner.ref)
+      : await makeRunner(lookup(modules, runner.ref), runner.ref, context);
   try {
-    const value =
-      runner.kind === "call"
-        ? await fn(...(input as Array<unknown>))
-        : await fn(input, context);
-    return { ok: true, value };
+    return { ok: true, value: await fn(...args) };
   } catch (error) {
     if (!spec.verify.some((verifier) => verifier.kind === "throws")) {
       throw error;
     }
     return { ok: false, error };
   }
+}
+
+/** A `Runner` export's `run`, from constructing or calling it with `context`. */
+async function makeRunner(
+  fn: (...args: Array<unknown>) => unknown,
+  ref: ModuleRef,
+  context: YamlTestContext,
+): Promise<(...args: Array<unknown>) => unknown> {
+  const isClass = typeof fn.prototype?.run === "function";
+  const made = (
+    isClass
+      ? new (fn as unknown as new (context: YamlTestContext) => TestRunner)(
+          context,
+        )
+      : await fn(context)
+  ) as Partial<TestRunner> | undefined;
+  if (typeof made?.run !== "function") {
+    throw new TypeError(
+      `${ref.module}#${ref.export} made nothing with a run method`,
+    );
+  }
+  return (...args) => made.run!(...args);
 }
 
 async function verify(

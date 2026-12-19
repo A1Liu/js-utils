@@ -115,7 +115,7 @@ export class TreeReader {
     if (target.tag === FIXTURE || target.tag === FACTORY) {
       return this.fail(
         location,
-        `${target.tag} only works in args, params, expectations and fixtures`,
+        `${target.tag} only works in args, expectations and fixtures`,
       );
     }
     return { node: target, location };

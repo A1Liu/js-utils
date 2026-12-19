@@ -10,13 +10,12 @@ import { evaluate } from "./runtime.js";
 const parse = (source: string) => parseYamlTests(source, "x.test.yaml");
 
 const inputOf = async ({ runner }: ParsedTest): Promise<unknown> => {
-  const input = runner.kind === "call" ? runner.args : runner.params;
   const env = {
     file: "x.test.yaml",
     fixtures: new Map(),
     factory: () => Promise.reject(new Error("unexpected factory")),
   };
-  return input && evaluate(input, env);
+  return evaluate(runner.args, env);
 };
 
 describe("parseYamlTests", () => {
@@ -48,8 +47,8 @@ tests:
 
   it("lets a test's call override the file's runner", () => {
     const { tests } = parse(`
-runner: ./h.ts#run
-params: { a: 1 }
+runner: ./h.ts#Run
+args: [{ a: 1 }]
 tests:
   - name: uses the runner
   - name: uses the call
@@ -109,17 +108,19 @@ tests:
     expect(tests[0].verify[0].location).toEqual({ line: 5, column: 20 });
   });
 
-  it("treats an explicit null as the test's own params", async () => {
+  it("gives a runner the test's args, or else the file's", async () => {
     const { tests } = parse(`
 runner: ./h.ts
-params: { a: 1 }
+args: [1]
 tests:
-  - name: a
-    params: ~
+  - name: own
+    args: [2]
+  - name: inherited
 `);
 
-    expect(tests[0].runner.kind).toBe("runner");
-    expect(await inputOf(tests[0])).toBeNull();
+    expect(tests.map((test) => test.runner.kind)).toEqual(["runner", "runner"]);
+    expect(await inputOf(tests[0])).toEqual([2]);
+    expect(await inputOf(tests[1])).toEqual([1]);
   });
 
   it.each([
@@ -150,16 +151,6 @@ tests:
       "both runner and call",
       "runner: ./h.ts\ncall: ./m.ts\ntests: [{ name: a }]",
       /both runner and call/,
-    ],
-    [
-      "args with a runner",
-      "runner: ./h.ts\ntests: [{ name: a, args: [] }]",
-      /takes params, not args/,
-    ],
-    [
-      "params with a call",
-      "call: ./m.ts\ntests: [{ name: a, params: 1 }]",
-      /takes args, not params/,
     ],
     [
       "two modes",

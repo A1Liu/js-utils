@@ -19,9 +19,11 @@ export type { ModuleRef } from "./expr.js";
 export type { Location } from "./tree.js";
 export { YamlTestsError } from "./tree.js";
 
-export type ParsedRunner =
-  | { kind: "call"; ref: ModuleRef; args: Expr }
-  | { kind: "runner"; ref: ModuleRef; params: Expr | undefined };
+export interface ParsedRunner {
+  kind: "call" | "runner";
+  ref: ModuleRef;
+  args: Expr;
+}
 
 export type ParsedVerifier = (
   | { kind: "equal" | "match"; expected: Expr }
@@ -51,7 +53,6 @@ const INVOCATION = {
   runner: "string?",
   call: "string?",
   args: "unknown?",
-  params: "unknown?",
   env: "unknown?",
 } as const;
 const FILE = { ...INVOCATION, fixtures: "unknown?", tests: "unknown" } as const;
@@ -128,41 +129,16 @@ function parseTest(
   const own = parseInvocation(ctx, fields, location, "this test");
   const inherits = own.runner === undefined && own.call === undefined;
   const { runner, call } = inherits ? defaults : own;
-  const input = (key: "args" | "params") =>
-    inherits && own[key] === undefined ? defaults[key] : own[key];
-  const args = input("args");
-  const params = input("params");
-
-  let parsedRunner: ParsedRunner;
-  if (runner !== undefined) {
-    if (args) {
-      return reader.fail(
-        location,
-        "this test uses a runner, so it takes params, not args",
-      );
-    }
-    parsedRunner = {
-      kind: "runner",
-      ref: ctx.ref(runner),
-      params: params && parseExpr(ctx, params),
-    };
-  } else if (call !== undefined) {
-    if (params) {
-      return reader.fail(
-        location,
-        "this test uses call, so it takes args, not params",
-      );
-    }
-    parsedRunner = {
-      kind: "call",
-      ref: ctx.ref(call),
-      args: args
-        ? parseExpr(ctx, args)
-        : { kind: "array", items: [], location },
-    };
-  } else {
+  const args = inherits && own.args === undefined ? defaults.args : own.args;
+  const ref = runner ?? call;
+  if (ref === undefined) {
     return reader.fail(location, "this test has neither a runner nor a call");
   }
+  const parsedRunner: ParsedRunner = {
+    kind: runner !== undefined ? "runner" : "call",
+    ref: ctx.ref(ref),
+    args: args ? parseExpr(ctx, args) : { kind: "array", items: [], location },
+  };
 
   const modes = MODES.filter((mode) => fields[mode]);
   if (modes.length > 1) {

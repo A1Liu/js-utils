@@ -17,10 +17,10 @@ fixtures:
           INSERT INTO items VALUES (1, 'a', '2026-01-01T00:00:00Z');
 tests:
   - name: DB isolation can run queries
-    params:
-      db: !fixture dbIsolated
-      sql: INSERT INTO items (id, name) VALUES ($1, $2) RETURNING id, name
-      values: [2, b]
+    args:
+      - db: !fixture dbIsolated
+        sql: INSERT INTO items (id, name) VALUES ($1, $2) RETURNING id, name
+        values: [2, b]
     verify:
       - equal: [{ id: 2, name: b }]
       - verifier: &rows "@a1liu/js-utils/vitest/yaml-tests/postgres#rows"
@@ -30,10 +30,10 @@ tests:
           rows: [{ id: 2, name: b }, { id: 1, name: a }]
 
   - name: returns the rows a query produces
-    params:
-      db: !fixture db
-      sql: INSERT INTO items (id, name) VALUES ($1, $2) RETURNING id, name
-      values: [2, b]
+    args:
+      - db: !fixture db
+        sql: INSERT INTO items (id, name) VALUES ($1, $2) RETURNING id, name
+        values: [2, b]
     verify:
       - equal: [{ id: 2, name: b }]
       - verifier: &rows "@a1liu/js-utils/vitest/yaml-tests/postgres#rows"
@@ -43,7 +43,7 @@ tests:
           rows: [{ id: 2, name: b }, { id: 1, name: a }]
 
   - name: compares the named columns, with timestamps as ISO strings
-    params: { db: !fixture db, sql: SELECT 1 }
+    args: [{ db: !fixture db, sql: SELECT 1 }]
     verify:
       - verifier: *rows
         expected:
@@ -53,7 +53,7 @@ tests:
           rows: [{ added: "2026-01-01T00:00:00.000Z" }]
 
   - name: ignores order by default
-    params: { db: !fixture db, sql: SELECT 1 }
+    args: [{ db: !fixture db, sql: SELECT 1 }]
     verify:
       - verifier: *rows
         expected:
@@ -63,7 +63,7 @@ tests:
 
   - name: checks order when asked
     fails: true
-    params: { db: !fixture db, sql: SELECT 1 }
+    args: [{ db: !fixture db, sql: SELECT 1 }]
     verify:
       - verifier: *rows
         expected:
@@ -73,7 +73,7 @@ tests:
           ordered: true
 
   - name: gives each test a fresh schema
-    params: { db: !fixture db, sql: SELECT count(*)::int AS n FROM items }
+    args: [{ db: !fixture db, sql: SELECT count(*)::int AS n FROM items }]
     verify:
       - equal: [{ n: 1 }]
 

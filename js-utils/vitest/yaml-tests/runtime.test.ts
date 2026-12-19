@@ -5,18 +5,27 @@ import type { Runner } from "./types.js";
 
 const log: Array<string> = [];
 
-const throwingCleanup: Runner = (_, { onCleanup }) => {
+const throwingCleanup: Runner = ({ onCleanup }) => {
   onCleanup(() => log.push("first"));
   onCleanup(() => {
     throw new Error("cleanup failed");
   });
+  return { run: () => undefined };
 };
+
+class Doubler {
+  run(value: number) {
+    return value * 2;
+  }
+}
 
 const modules = {
   "./m.ts": {
     add: (a: number, b: number) => a + b,
     id: (value: unknown) => value,
     throwingCleanup,
+    Doubler,
+    notARunner: () => ({}),
     notDisposable: () => ({}),
   },
 };
@@ -46,6 +55,23 @@ tests: [{ name: t, args: [!fixture plain] }]
 
     await expect(run(source, context)).rejects.toThrow(
       "./m.ts#notDisposable returned neither a Disposable nor an AsyncDisposable",
+    );
+  });
+
+  it("constructs a class runner and spreads args into run", async (context) => {
+    const source = `
+runner: ./m.ts#Doubler
+tests: [{ name: t, args: [2], verify: [{ equal: 4 }] }]
+`;
+
+    await expect(run(source, context)).resolves.toBeUndefined();
+  });
+
+  it("fails when a runner makes nothing with a run method", async (context) => {
+    const source = "tests: [{ name: t, runner: ./m.ts#notARunner }]";
+
+    await expect(run(source, context)).rejects.toThrow(
+      "./m.ts#notARunner made nothing with a run method",
     );
   });
 

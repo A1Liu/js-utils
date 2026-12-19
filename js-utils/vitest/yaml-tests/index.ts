@@ -6,7 +6,8 @@
 //
 // A file holds tests that each call a function and check the outcome:
 //
-//   call: ./math.ts#add          # or `runner: ./harness.ts#run` + `params:`
+//   call: ./math.ts#add          # or `runner: ./harness.ts#Harness`, which gets
+//                                # the test's context and whose `run` gets args
 //   env: { TZ: UTC }             # per-test overrides, restored afterwards
 //   fixtures:                    # each `!fixture name` gets its own copy
 //     big: 1000000

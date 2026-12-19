@@ -41,3 +41,9 @@ tests:
     args: [.inf, 1]
     verify:
       - equal: .inf
+
+  - name: a function can make the runner
+    runner: ./math.ts#adding
+    args: [1, 2]
+    verify:
+      - equal: 3

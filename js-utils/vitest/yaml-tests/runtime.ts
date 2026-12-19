@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { inspect } from "node:util";
@@ -23,14 +24,19 @@ export function defineYamlTests(file: string, modules: Modules): void {
       spec.mode === "skip" || spec.mode === "only"
         ? describe.sequential[spec.mode]
         : describe.sequential;
-    suite(spec.name, () => {
+    suite(hashOf(spec.name), () => {
       const yamlTest = new YamlTest(file, spec, fixtures, modules);
       beforeAll(() => yamlTest.setup());
       afterAll(() => yamlTest.teardown());
       const register = spec.mode === "fails" ? test.fails : test;
-      register("run", (context) => yamlTest.execute(context));
+      register(spec.name, (context) => yamlTest.execute(context));
     });
   }
+}
+
+/** A short, stable name for a test's suite, so its test can carry the real name. */
+function hashOf(name: string): string {
+  return createHash("sha256").update(name).digest("hex").slice(0, 8);
 }
 
 /**

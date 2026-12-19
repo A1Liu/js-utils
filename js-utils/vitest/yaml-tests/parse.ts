@@ -39,7 +39,6 @@ export interface ParsedExpect {
   equal?: Expr;
   match?: Expr;
   throws?: ExpectedThrow;
-  /** Where `todo: true` is: the expectation shouldn't hold yet. */
   todo?: Location;
   location: Location;
 }

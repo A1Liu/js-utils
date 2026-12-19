@@ -4,9 +4,10 @@
 //   plugins: [yamlTests()],
 //   test: { include: ["**/*.test.yaml"] },
 //
-// A file holds tests that each call a function and check the outcome:
+// A file holds tests that each run steps in order. A step calls an export,
+// and fails if the call throws or `expect` doesn't match, so a custom check
+// is a step that throws:
 //
-//   call: ./math.ts#add          # or `runner: ./harness.ts#run` + `params:`
 //   env: { TZ: UTC }             # per-test overrides, restored afterwards
 //   fixtures:                    # each `!fixture name` gets its own copy
 //     big: 1000000
@@ -15,14 +16,15 @@
 //       args: [test]
 //   tests:
 //     - name: adds
-//       args: [1, !fixture big]
-//       verify:
-//         - equal: 1000001       # also `match:` (subset) and `throws:`
-//         - verifier: ./rows.ts#rows
-//           expected: [...]
+//       steps:
+//         - call: ./math.ts#add  # a function export gets `args` spread
+//           args: [1, !fixture big]
+//           expect: { equal: 1000001 }   # also `match:` and `throws:`
+//         - call: ./rows.ts#rows # a `Step` export gets `run(context, params)`
+//           params: { db: !fixture db, rows: [1000001] }
 //
-// Paths are relative to the YAML file. See `parse.ts` for the full shape
-// and `types.ts` for the runner and verifier signatures.
+// `args: x` is `params: { args: x }`. Paths are relative to the YAML file.
+// See `parse.ts` for the full shape and `types.ts` for `Step`.
 
 import { extname } from "node:path";
 import { fileURLToPath } from "node:url";

@@ -1,11 +1,9 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { connect, query } from "./postgres.js";
-import type { YamlTestContext } from "./types.js";
+import { afterEach, describe, expect, it, vi, type TestContext } from "vitest";
+import { connect, query, rows } from "./postgres.js";
 
 const skipped = new Error("skipped");
 
-const contextWith = (skip: () => never) =>
-  ({ test: { skip } }) as unknown as YamlTestContext;
+const contextWith = (skip: () => never) => ({ skip }) as unknown as TestContext;
 
 describe("postgres without DATABASE_URL", () => {
   afterEach(() => {
@@ -18,14 +16,17 @@ describe("postgres without DATABASE_URL", () => {
     await expect(connect()).resolves.toBeNull();
   });
 
-  it("skips a query by default", async () => {
+  it.each([
+    ["a query", () => query.run, { db: null, sql: "SELECT 1" }],
+    ["a rows check", () => rows.run, { db: null, table: "items", rows: [] }],
+  ] as const)("skips %s by default", async (_, step, params) => {
     const skip = vi.fn((): never => {
       throw skipped;
     });
 
-    await expect(
-      query({ db: null, sql: "SELECT 1" }, contextWith(skip)),
-    ).rejects.toBe(skipped);
+    await expect(step()(contextWith(skip), params as never)).rejects.toBe(
+      skipped,
+    );
     expect(skip).toHaveBeenCalledWith("DATABASE_URL is not set");
   });
 
@@ -35,10 +36,11 @@ describe("postgres without DATABASE_URL", () => {
     });
 
     await expect(
-      query(
-        { db: null, sql: "SELECT 1", whenUnavailable: "fail" },
-        contextWith(skip),
-      ),
+      query.run(contextWith(skip), {
+        db: null,
+        sql: "SELECT 1",
+        whenUnavailable: "fail",
+      }),
     ).rejects.toThrow("DATABASE_URL is not set");
     expect(skip).not.toHaveBeenCalled();
   });

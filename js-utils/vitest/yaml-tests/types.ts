@@ -1,33 +1,6 @@
 import type { TestContext } from "vitest";
 
-/** Shared by a test's runner and verifiers. */
-export interface YamlTestContext {
-  /** The `*.test.yaml` file's path. */
-  file: string;
-  name: string;
-  test: TestContext;
-  /** Scratch space a runner fills for its verifiers, e.g. a DB handle. */
-  state: Record<string, unknown>;
-  /** Runs after the verifiers, last registered first, before env is restored. */
-  onCleanup(cleanup: () => unknown): void;
+/** A step that isn't a function: `run` gets the test's context and the step's params. */
+export interface Step<Params = Record<string, unknown>> {
+  run(context: TestContext, params: Params): unknown;
 }
-
-export type RunOutcome =
-  | { ok: true; value: unknown }
-  | { ok: false; error: unknown };
-
-export interface VerifyContext extends YamlTestContext {
-  outcome: RunOutcome;
-}
-
-/** Called with a test's `params`; its return value is the run's outcome. */
-export type Runner<Params = unknown> = (
-  params: Params,
-  context: YamlTestContext,
-) => unknown;
-
-/** Throws (e.g. via `context.test.expect`) when the run doesn't match. */
-export type Verifier<Expected = unknown> = (
-  expected: Expected,
-  context: VerifyContext,
-) => unknown;

@@ -1,4 +1,3 @@
-runner: "@a1liu/js-utils/vitest/yaml-tests/postgres#query"
 fixtures:
   db: !factory
     call: "@a1liu/js-utils/vitest/yaml-tests/postgres#connect"
@@ -17,74 +16,74 @@ fixtures:
           INSERT INTO items VALUES (1, 'a', '2026-01-01T00:00:00Z');
 tests:
   - name: DB isolation can run queries
-    params:
-      db: !fixture dbIsolated
-      sql: INSERT INTO items (id, name) VALUES ($1, $2) RETURNING id, name
-      values: [2, b]
-    verify:
-      - equal: [{ id: 2, name: b }]
-      - verifier: &rows "@a1liu/js-utils/vitest/yaml-tests/postgres#rows"
-        expected:
+    steps:
+      - call: &query "@a1liu/js-utils/vitest/yaml-tests/postgres#query"
+        params:
+          db: !fixture dbIsolated
+          sql: INSERT INTO items (id, name) VALUES ($1, $2) RETURNING id, name
+          values: [2, b]
+        expect: { equal: [{ id: 2, name: b }] }
+      - call: &rows "@a1liu/js-utils/vitest/yaml-tests/postgres#rows"
+        params:
           db: !fixture dbIsolated
           table: items
           rows: [{ id: 2, name: b }, { id: 1, name: a }]
 
   - name: returns the rows a query produces
-    params:
-      db: !fixture db
-      sql: INSERT INTO items (id, name) VALUES ($1, $2) RETURNING id, name
-      values: [2, b]
-    verify:
-      - equal: [{ id: 2, name: b }]
-      - verifier: &rows "@a1liu/js-utils/vitest/yaml-tests/postgres#rows"
-        expected:
+    steps:
+      - call: *query
+        params:
+          db: !fixture db
+          sql: INSERT INTO items (id, name) VALUES ($1, $2) RETURNING id, name
+          values: [2, b]
+        expect: { equal: [{ id: 2, name: b }] }
+      - call: *rows
+        params:
           db: !fixture db
           table: items
           rows: [{ id: 2, name: b }, { id: 1, name: a }]
 
   - name: compares the named columns, with timestamps as ISO strings
-    params: { db: !fixture db, sql: SELECT 1 }
-    verify:
-      - verifier: *rows
-        expected:
+    steps:
+      - call: *rows
+        params:
           db: !fixture db
           sql: SELECT id, added FROM items WHERE id = $1
           values: [1]
           rows: [{ added: "2026-01-01T00:00:00.000Z" }]
 
   - name: ignores order by default
-    params: { db: !fixture db, sql: SELECT 1 }
-    verify:
-      - verifier: *rows
-        expected:
+    steps:
+      - call: *rows
+        params:
           db: !fixture db
           sql: SELECT * FROM (VALUES (1), (2)) AS v (id)
           rows: [{ id: 2 }, { id: 1 }]
 
   - name: checks order when asked
     fails: true
-    params: { db: !fixture db, sql: SELECT 1 }
-    verify:
-      - verifier: *rows
-        expected:
+    steps:
+      - call: *rows
+        params:
           db: !fixture db
           sql: SELECT * FROM (VALUES (1), (2)) AS v (id)
           rows: [{ id: 2 }, { id: 1 }]
           ordered: true
 
   - name: gives each test a fresh schema
-    params: { db: !fixture db, sql: SELECT count(*)::int AS n FROM items }
-    verify:
-      - equal: [{ n: 1 }]
+    steps:
+      - call: *query
+        params: { db: !fixture db, sql: SELECT count(*)::int AS n FROM items }
+        expect: { equal: [{ n: 1 }] }
 
   - name: remembers this test's schema
-    runner: ./postgres.ts#rememberSchema
-    params: { db: !fixture db }
-    verify:
-      - equal: true
+    steps:
+      - call: ./postgres.ts#rememberSchema
+        params: { db: !fixture db }
+        expect: { equal: true }
 
   - name: drops the schema after the test
-    runner: ./postgres.ts#rememberedSchemaExists
-    params: { db: !fixture db }
-    verify:
-      - equal: false
+    steps:
+      - call: ./postgres.ts#rememberedSchemaExists
+        params: { db: !fixture db }
+        expect: { equal: false }

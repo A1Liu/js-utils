@@ -1,135 +1,239 @@
-import { describe, expect, it, type TestContext } from "vitest";
+import { beforeEach, describe, expect, it, vi, type TestContext } from "vitest";
 import { parseYamlTests } from "./parse.js";
 import { runTest } from "./runtime.js";
-import type { Runner } from "./types.js";
+import type { Step } from "./types.js";
 
 const log: Array<string> = [];
+const seen: Array<[TestContext, unknown]> = [];
 
-const throwingCleanup: Runner = (_, { onCleanup }) => {
-  onCleanup(() => log.push("first"));
-  onCleanup(() => {
-    throw new Error("cleanup failed");
-  });
+const capture: Step = {
+  run: (context, params) => {
+    seen.push([context, params]);
+    return params;
+  },
 };
-
-const skipError = Object.assign(new Error("skipped"), {
-  code: "VITEST_PENDING",
-});
-
-const skipping: Runner = (_, { test }) => test.skip();
 
 const modules = {
   "./m.ts": {
     add: (a: number, b: number) => a + b,
     id: (value: unknown) => value,
-    throwingCleanup,
-    skipping,
+    fail: () => {
+      throw new Error("failed");
+    },
+    skipping: { run: ({ skip }) => skip("no database") } satisfies Step,
+    capture,
+    notAStep: { name: "x" },
+    record: (entry: string) => log.push(entry),
     nothing: () => null,
     notDisposable: () => ({}),
+    open: (name: string) => ({
+      name,
+      [Symbol.dispose]: () => {
+        if (name === "bad") throw new Error("cleanup failed");
+        log.push(`dispose ${name}`);
+      },
+    }),
   },
 };
 
-/** Runs the first test in `source` inside the current vitest test. */
-const run = (source: string, context: TestContext) => {
+const skipped = Object.assign(new Error("skipped"), {
+  code: "VITEST_PENDING",
+});
+
+/** A context whose `skip` throws, standing in for vitest's. */
+const skippable = () =>
+  ({
+    expect,
+    skip: vi.fn((): never => {
+      throw skipped;
+    }),
+  }) as unknown as TestContext & { skip: ReturnType<typeof vi.fn> };
+
+/** Runs the first test in `source`. */
+const run = (source: string, context: TestContext = skippable()) => {
   const { fixtures, tests } = parseYamlTests(source, "x.test.yaml");
   return runTest("x.test.yaml", tests[0], fixtures, modules, context);
 };
 
 describe("runTest", () => {
-  it("passes on a factory that makes null", async (context) => {
+  beforeEach(() => {
+    log.length = 0;
+    seen.length = 0;
+  });
+
+  it("passes a step object the context and its params", async () => {
+    const context = skippable();
+
+    await run(
+      `
+tests:
+  - name: t
+    steps:
+      - { call: ./m.ts#capture, params: { a: 1 } }
+      - { call: ./m.ts#capture, args: [1, 2] }
+`,
+      context,
+    );
+
+    expect(seen).toEqual([
+      [context, { a: 1 }],
+      [context, { args: [1, 2] }],
+    ]);
+  });
+
+  it("passes on a factory that makes null", async () => {
     const source = `
-call: ./m.ts#id
 fixtures:
   none: !factory { call: ./m.ts#nothing }
-tests: [{ name: t, args: [!fixture none], verify: [{ equal: null }] }]
+tests:
+  - name: t
+    steps: [{ call: ./m.ts#id, args: [!fixture none], expect: { equal: null } }]
 `;
 
-    await expect(run(source, context)).resolves.toBeUndefined();
+    await expect(run(source)).resolves.toBeUndefined();
+  });
+
+  it("stops at the first failing step", async () => {
+    const source = `
+tests:
+  - name: t
+    steps:
+      - { call: ./m.ts#add, args: [1, 2], expect: { equal: 4 } }
+      - { call: ./m.ts#record, args: [second] }
+`;
+
+    await expect(run(source)).rejects.toThrow("expected 3 to deeply equal 4");
+    expect(log).toEqual([]);
   });
 
   it.each([
-    ["a throws verifier", "verify: [{ throws: true }]"],
-    ["fails", "fails: true"],
-  ])("lets a runner's skip through %s", async (_, extra) => {
-    const context = {
-      skip: () => {
-        throw skipError;
-      },
-    } as unknown as TestContext;
-    const source = `tests: [{ name: t, runner: ./m.ts#skipping, ${extra} }]`;
-
-    await expect(run(source, context)).rejects.toBe(skipError);
-  });
-
-  it("fails on a throwing cleanup and still runs the other cleanups", async (context) => {
-    log.length = 0;
-    const source = "tests: [{ name: t, runner: ./m.ts#throwingCleanup }]";
-
-    await expect(run(source, context)).rejects.toThrow("cleanup failed");
-    expect(log).toEqual(["first"]);
-  });
-
-  it("fails when a factory returns something not disposable", async (context) => {
+    ["a step", "", "{ call: ./m.ts#skipping }"],
+    [
+      "a step expecting a throw",
+      "",
+      "{ call: ./m.ts#skipping, expect: { throws: true } }",
+    ],
+    ["a step in a failing test", "fails: true", "{ call: ./m.ts#skipping }"],
+  ])("skips the test from %s, after cleanups", async (_, mode, step) => {
+    const context = skippable();
     const source = `
-call: ./m.ts#id
 fixtures:
-  plain: !factory { call: ./m.ts#notDisposable }
-tests: [{ name: t, args: [!fixture plain] }]
+  db: !factory { call: ./m.ts#open, args: [db] }
+tests:
+  - name: t
+    ${mode}
+    steps: [{ call: ./m.ts#id, args: [!fixture db] }, ${step}]
 `;
 
-    await expect(run(source, context)).rejects.toThrow(
+    await expect(run(source, context)).rejects.toBe(skipped);
+    expect(context.skip).toHaveBeenCalledWith("no database");
+    expect(log).toEqual(["dispose db"]);
+  });
+
+  it("fails on a throwing cleanup and still runs the other cleanups", async () => {
+    const source = `
+fixtures:
+  good: !factory { call: ./m.ts#open, args: [good] }
+  bad: !factory { call: ./m.ts#open, args: [bad] }
+tests:
+  - name: t
+    steps: [{ call: ./m.ts#id, args: [[!fixture good, !fixture bad]] }]
+`;
+
+    await expect(run(source)).rejects.toThrow("cleanup failed");
+    expect(log).toEqual(["dispose good"]);
+  });
+
+  it.each([
+    [
+      "params for a function",
+      "{ call: ./m.ts#add, params: { a: 1 } }",
+      "./m.ts#add is a function, so it takes args",
+    ],
+    [
+      "args that aren't a list",
+      "{ call: ./m.ts#add, args: 1 }",
+      "args must be a list",
+    ],
+    [
+      "an export that can't run",
+      "{ call: ./m.ts#notAStep }",
+      "./m.ts#notAStep is neither a function nor an object with a run method",
+    ],
+  ])("fails on %s, even when expected to fail", async (_, step, message) => {
+    const source = `tests: [{ name: t, fails: true, steps: [${step}] }]`;
+
+    await expect(run(source)).rejects.toThrow(message);
+  });
+
+  it("fails when a factory returns something not disposable", async () => {
+    const source = `
+fixtures:
+  plain: !factory { call: ./m.ts#notDisposable }
+tests: [{ name: t, steps: [{ call: ./m.ts#id, args: [!fixture plain] }] }]
+`;
+
+    await expect(run(source)).rejects.toThrow(
       "./m.ts#notDisposable returned neither a Disposable nor an AsyncDisposable",
     );
   });
 
   describe("with fails", () => {
-    it("passes when a verifier fails", async (context) => {
-      const source = `
-call: ./m.ts#add
-tests: [{ name: t, fails: true, args: [1, 2], verify: [{ equal: 4 }] }]
-`;
+    it.each([
+      [
+        "an expectation fails",
+        "{ call: ./m.ts#add, args: [1, 2], expect: { equal: 4 } }",
+      ],
+      [
+        "a call throws unexpectedly",
+        "{ call: ./m.ts#fail, expect: { equal: 1 } }",
+      ],
+      [
+        "an expected throw doesn't happen",
+        "{ call: ./m.ts#add, args: [1, 2], expect: { throws: true } }",
+      ],
+      ["a check step throws", "{ call: ./m.ts#fail }"],
+    ])("passes when %s", async (_, step) => {
+      const source = `tests: [{ name: t, fails: true, steps: [${step}] }]`;
 
-      await expect(run(source, context)).resolves.toBeUndefined();
+      await expect(run(source)).resolves.toBeUndefined();
     });
 
-    it("passes when the run throws unexpectedly", async (context) => {
+    it("fails when the test passes", async () => {
       const source = `
-call: ./m.ts#add
-tests: [{ name: t, fails: true, args: [1, 2], verify: [{ throws: true }] }]
+tests:
+  - name: t
+    fails: true
+    steps: [{ call: ./m.ts#add, args: [1, 2], expect: { equal: 3 } }]
 `;
 
-      await expect(run(source, context)).resolves.toBeUndefined();
-    });
-
-    it("fails when the test passes", async (context) => {
-      const source = `
-call: ./m.ts#add
-tests: [{ name: t, fails: true, args: [1, 2], verify: [{ equal: 3 }] }]
-`;
-
-      await expect(run(source, context)).rejects.toThrow(
+      await expect(run(source)).rejects.toThrow(
         "expected this test to fail, but it passed",
       );
     });
 
-    it("fails when its inputs can't be evaluated", async (context) => {
-      const source = `
-call: ./m.ts#add
-tests: [{ name: t, fails: true, args: [!fixture typo, 1] }]
-`;
-
-      await expect(run(source, context)).rejects.toThrow(
-        "no fixture named typo",
-      );
-    });
-
-    it("fails when a cleanup throws", async (context) => {
+    it("fails when its args can't be evaluated", async () => {
       const source = `
 tests:
-  - { name: t, fails: true, runner: ./m.ts#throwingCleanup, verify: [{ equal: 1 }] }
+  - name: t
+    fails: true
+    steps: [{ call: ./m.ts#add, args: [!fixture typo, 1] }]
 `;
 
-      await expect(run(source, context)).rejects.toThrow("cleanup failed");
+      await expect(run(source)).rejects.toThrow("no fixture named typo");
+    });
+
+    it("fails when a cleanup throws", async () => {
+      const source = `
+fixtures:
+  bad: !factory { call: ./m.ts#open, args: [bad] }
+tests:
+  - name: t
+    fails: true
+    steps: [{ call: ./m.ts#id, args: [!fixture bad], expect: { equal: 1 } }]
+`;
+
+      await expect(run(source)).rejects.toThrow("cleanup failed");
     });
   });
 });

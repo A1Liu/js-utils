@@ -1,4 +1,3 @@
-call: ./factories.ts#insert
 fixtures:
   db: !factory
     call: ./factories.ts#openDb
@@ -7,27 +6,32 @@ fixtures:
     call: ./factories.ts#openAsyncDb
     args: [async]
 tests:
-  - name: the runner and verifiers share one instance
-    args: [!fixture db, 1]
-    verify:
-      - equal: 1
-      - verifier: ./factories.ts#rowsOf
-        expected: { db: !fixture db, rows: [1] }
+  - name: steps share one instance
+    steps:
+      - call: ./factories.ts#insert
+        args: [!fixture db, 1]
+        expect: { equal: 1 }
+      - call: ./factories.ts#rowsOf
+        params: { db: !fixture db, rows: [1] }
 
   - name: disposes the instance after the test
-    call: ./factories.ts#takeEvents
-    verify:
-      - equal: [open main, close main]
+    steps:
+      - call: ./factories.ts#takeEvents
+        expect: { equal: [open main, close main] }
 
   - name: creates a fresh instance per test
-    args: [!fixture db, 2]
-    verify:
-      - equal: 1
+    steps:
+      - call: ./factories.ts#insert
+        args: [!fixture db, 2]
+        expect: { equal: 1 }
 
   - name: awaits async factories and disposers
-    args: [!fixture asyncDb, 1]
+    steps:
+      - call: ./factories.ts#insert
+        args: [!fixture asyncDb, 1]
 
   - name: disposes async instances
-    call: ./factories.ts#takeEvents
-    verify:
-      - equal: [open main, close main, open async, close async]
+    steps:
+      - call: ./factories.ts#takeEvents
+        expect:
+          equal: [open main, close main, open async, close async]

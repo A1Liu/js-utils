@@ -12,22 +12,26 @@ import {
   TreeReader,
   YamlTestsError,
   type Location,
-  type Shaped,
 } from "./tree.js";
 
 export type { ModuleRef } from "./expr.js";
 export type { Location } from "./tree.js";
 export { YamlTestsError } from "./tree.js";
 
-export type ParsedRunner =
-  | { kind: "call"; ref: ModuleRef; args: Expr }
-  | { kind: "runner"; ref: ModuleRef; params: Expr | undefined };
+/** What a step calls, and with what: `args: x` is `params: { args: x }`. */
+export interface ParsedStep {
+  call: ModuleRef;
+  params?: Expr;
+  expect?: ParsedExpect;
+  location: Location;
+}
 
-export type ParsedVerifier = (
-  | { kind: "equal" | "match"; expected: Expr }
-  | { kind: "throws"; expected: ExpectedThrow }
-  | { kind: "custom"; ref: ModuleRef; expected: Expr | undefined }
-) & { location: Location };
+export interface ParsedExpect {
+  equal?: Expr;
+  match?: Expr;
+  throws?: ExpectedThrow;
+  location: Location;
+}
 
 export type ExpectedThrow = true | { message?: string; name?: string };
 
@@ -35,44 +39,42 @@ export interface ParsedTest {
   name: string;
   mode: "run" | "skip" | "only" | "fails";
   env: Record<string, string | null>;
-  runner: ParsedRunner;
-  verify: Array<ParsedVerifier>;
+  steps: Array<ParsedStep>;
   location: Location;
 }
 
 export interface ParsedFile {
   fixtures: Map<string, Expr>;
   tests: Array<ParsedTest>;
-  /** Every module the tests reference, in first-use order. */
+  /** Every module the file references, in first-use order. */
   modules: Array<string>;
 }
 
-const INVOCATION = {
-  runner: "string?",
-  call: "string?",
+const FILE = {
+  env: "unknown?",
+  fixtures: "unknown?",
+  tests: "unknown",
+} as const;
+const STEP = {
+  call: "string",
   args: "unknown?",
   params: "unknown?",
-  env: "unknown?",
+  expect: "unknown?",
 } as const;
-const FILE = { ...INVOCATION, fixtures: "unknown?", tests: "unknown" } as const;
 const TEST = {
   name: "string",
-  ...INVOCATION,
-  verify: "unknown?",
+  env: "unknown?",
+  steps: "unknown",
   skip: "boolean?",
   only: "boolean?",
   fails: "boolean?",
 } as const;
 const MODES = ["skip", "only", "fails"] as const;
+const EXPECTATIONS = ["equal", "match", "throws"];
 const ENV_VALUE = "env values are strings or null; quote it";
 
-/** A file's or a test's own runner or call, inputs and env. */
-type Invocation = Omit<Shaped<typeof INVOCATION>, "env"> & {
-  env: Record<string, string | null>;
-};
-
 /**
- * Parses a `*.test.yaml` source into tests whose inputs and expectations are
+ * Parses a `*.test.yaml` source into tests whose args and expectations are
  * expressions for the runtime to evaluate.
  */
 export function parseYamlTests(source: string, file: string): ParsedFile {
@@ -87,82 +89,41 @@ export function parseYamlTests(source: string, file: string): ParsedFile {
   }
   if (!doc.contents) throw new YamlTestsError(`${file}: the file is empty`);
 
+  const reader = new TreeReader(file, doc, lineCounter);
+  const root = reader.expectShape(doc.contents, "the file", FILE);
   const modules = new Set<string>();
   const ctx: ParseContext = {
-    reader: new TreeReader(file, doc, lineCounter),
+    reader,
     ref: (text) => {
       const parsed = parseRef(text);
       modules.add(parsed.module);
       return parsed;
     },
   };
-  return { ...parseFile(ctx, doc.contents), modules: [...modules] };
-}
 
-function parseFile(ctx: ParseContext, node: Node): Omit<ParsedFile, "modules"> {
-  const { reader } = ctx;
-  const root = reader.expectShape(node, "the file", FILE);
   const fixtures = root.fixtures
     ? parseFixtures(ctx, root.fixtures)
     : new Map<string, Expr>();
-  const defaults = parseInvocation(ctx, root, reader.locate(node), "the file");
-
+  const env = parseEnv(ctx, root.env);
   const tests = reader.expectList(root.tests, "tests");
   if (tests.items.length === 0) {
     return reader.fail(tests.location, "tests must not be empty");
   }
   return {
     fixtures,
-    tests: tests.items.map((test) => parseTest(ctx, test, defaults)),
+    tests: tests.items.map((test) => parseTest(ctx, test, env)),
+    modules: [...modules],
   };
 }
 
 function parseTest(
   ctx: ParseContext,
   node: Node,
-  defaults: Invocation,
+  fileEnv: Record<string, string | null>,
 ): ParsedTest {
   const { reader } = ctx;
   const fields = reader.expectShape(node, "a test", TEST);
   const location = reader.locate(node);
-  const own = parseInvocation(ctx, fields, location, "this test");
-  const inherits = own.runner === undefined && own.call === undefined;
-  const { runner, call } = inherits ? defaults : own;
-  const input = (key: "args" | "params") =>
-    inherits && own[key] === undefined ? defaults[key] : own[key];
-  const args = input("args");
-  const params = input("params");
-
-  let parsedRunner: ParsedRunner;
-  if (runner !== undefined) {
-    if (args) {
-      return reader.fail(
-        location,
-        "this test uses a runner, so it takes params, not args",
-      );
-    }
-    parsedRunner = {
-      kind: "runner",
-      ref: ctx.ref(runner),
-      params: params && parseExpr(ctx, params),
-    };
-  } else if (call !== undefined) {
-    if (params) {
-      return reader.fail(
-        location,
-        "this test uses call, so it takes args, not params",
-      );
-    }
-    parsedRunner = {
-      kind: "call",
-      ref: ctx.ref(call),
-      args: args
-        ? parseExpr(ctx, args)
-        : { kind: "array", items: [], location },
-    };
-  } else {
-    return reader.fail(location, "this test has neither a runner nor a call");
-  }
 
   const modes = MODES.filter((mode) => fields[mode]);
   if (modes.length > 1) {
@@ -172,30 +133,63 @@ function parseTest(
     );
   }
 
+  const nodes = reader.expectList(fields.steps, "steps");
+  if (nodes.items.length === 0) {
+    return reader.fail(nodes.location, "steps must not be empty");
+  }
   return {
     name: fields.name,
     location,
     mode: modes[0] ?? "run",
-    env: { ...defaults.env, ...own.env },
-    runner: parsedRunner,
-    verify: fields.verify
-      ? reader
-          .expectList(fields.verify, "verify")
-          .items.map((verifier) => parseVerifier(ctx, verifier))
-      : [],
+    env: { ...fileEnv, ...parseEnv(ctx, fields.env) },
+    steps: nodes.items.map((step) => parseStep(ctx, step)),
   };
 }
 
-function parseInvocation(
-  ctx: ParseContext,
-  fields: Shaped<typeof INVOCATION>,
-  location: Location,
-  what: string,
-): Invocation {
-  if (fields.runner !== undefined && fields.call !== undefined) {
-    ctx.reader.fail(location, `${what} sets both runner and call`);
+function parseStep(ctx: ParseContext, node: Node): ParsedStep {
+  const { reader } = ctx;
+  const fields = reader.expectShape(node, "a step", STEP);
+  const location = reader.locate(node);
+  if (fields.args && fields.params) {
+    reader.fail(location, "a step sets both args and params");
   }
-  return { ...fields, env: parseEnv(ctx, fields.env) };
+
+  let params = fields.params && parseExpr(ctx, fields.params);
+  if (fields.args) {
+    const args = parseExpr(ctx, fields.args);
+    const entries = new Map([["args", args]]);
+    params = { kind: "map", entries, location: args.location };
+  }
+  return {
+    call: ctx.ref(fields.call),
+    params,
+    expect: fields.expect && parseExpect(ctx, fields.expect),
+    location,
+  };
+}
+
+function parseExpect(ctx: ParseContext, node: Node): ParsedExpect {
+  const { reader } = ctx;
+  const { entries, location } = reader.expectMap(node, "expect");
+  const keys = [...entries.keys()];
+  if (keys.length === 0 || keys.some((key) => !EXPECTATIONS.includes(key))) {
+    return reader.fail(location, "expect takes equal, match and throws");
+  }
+  const throws = entries.get("throws");
+  if (throws && keys.length > 1) {
+    return reader.fail(location, "expect can't check both a throw and a value");
+  }
+
+  const expr = (key: string) => {
+    const value = entries.get(key);
+    return value && parseExpr(ctx, value);
+  };
+  return {
+    equal: expr("equal"),
+    match: expr("match"),
+    throws: throws && parseThrows(ctx, throws),
+    location,
+  };
 }
 
 function parseEnv(
@@ -217,44 +211,6 @@ function parseEnv(
     });
   }
   return result;
-}
-
-function parseVerifier(ctx: ParseContext, node: Node): ParsedVerifier {
-  const { reader } = ctx;
-  const { entries, location } = reader.expectMap(node, "a verifier");
-  const keys = [...entries.keys()];
-  const field = (key: string) => entries.get(key)!;
-
-  if (keys.length === 1 && (keys[0] === "equal" || keys[0] === "match")) {
-    return {
-      kind: keys[0],
-      expected: parseExpr(ctx, field(keys[0])),
-      location,
-    };
-  }
-  if (keys.length === 1 && keys[0] === "throws") {
-    return {
-      kind: "throws",
-      expected: parseThrows(ctx, field("throws")),
-      location,
-    };
-  }
-  if (
-    keys.includes("verifier") &&
-    keys.every((key) => key === "verifier" || key === "expected")
-  ) {
-    const expected = entries.get("expected");
-    return {
-      kind: "custom",
-      ref: ctx.ref(reader.expectString(field("verifier"), "verifier")),
-      expected: expected && parseExpr(ctx, expected),
-      location,
-    };
-  }
-  return reader.fail(
-    location,
-    "a verifier is one of {equal}, {match}, {throws}, or {verifier, expected}",
-  );
 }
 
 function parseThrows(ctx: ParseContext, node: Node): ExpectedThrow {

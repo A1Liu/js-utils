@@ -8,13 +8,15 @@ import {
   type ExpectedThrow,
   type Location,
   type ModuleRef,
+  type ParsedStep,
   type ParsedTest,
-  type ParsedVerifier,
 } from "./parse.js";
 import { insertCallerFrame } from "./stack.js";
-import type { RunOutcome, VerifyContext, YamlTestContext } from "./types.js";
+import type { Step } from "./types.js";
 
 type Modules = Record<string, Record<string, unknown>>;
+
+type Checks = Array<["equal" | "match", unknown]>;
 
 export function defineYamlTests(file: string, modules: Modules): void {
   const { fixtures, tests } = parseYamlTests(readFileSync(file, "utf8"), file);
@@ -37,50 +39,31 @@ export async function runTest(
   modules: Modules,
   test: TestContext,
 ): Promise<void> {
-  const cleanups: Array<() => unknown> = [];
-  const context: YamlTestContext = {
-    file,
-    name: spec.name,
-    test,
-    state: {},
-    onCleanup: (cleanup) => cleanups.push(cleanup),
-  };
   const restoreEnv = applyEnv(spec.env);
+  const cleanups: Array<() => unknown> = [];
+  const env = environment(file, fixtures, modules, cleanups);
 
   const errors: Array<unknown> = [];
   try {
-    const env = environment(file, fixtures, modules, context);
-    const { runner } = spec;
-    const input =
-      runner.kind === "call"
-        ? await evaluateList(runner.args, env, "args")
-        : runner.params && (await evaluate(runner.params, env));
-    const expected: Array<unknown> = [];
-    for (const verifier of spec.verify) {
-      expected.push(
-        verifier.kind === "throws"
-          ? verifier.expected
-          : verifier.expected && (await evaluate(verifier.expected, env)),
-      );
-    }
-
-    // `fails` is checked here rather than with vitest's `test.fails`, which
-    // would also count a typo'd fixture or a failed cleanup as the expected
-    // failure.
     let failed = false;
-    try {
-      const outcome = await at(file, "run", spec.location, () =>
-        run(spec, input, modules, context),
-      );
-      const verifyContext: VerifyContext = { ...context, outcome };
-      for (const [index, verifier] of spec.verify.entries()) {
-        await at(file, verifier.kind, verifier.location, () =>
-          verify(verifier, expected[index], modules, verifyContext),
-        );
+    for (const step of spec.steps) {
+      const invoke = await prepare(step, env, modules, test);
+      const checks: Checks = [];
+      for (const kind of ["equal", "match"] as const) {
+        const expr = step.expect?.[kind];
+        if (expr) checks.push([kind, await evaluate(expr, env)]);
       }
-    } catch (error) {
-      if (spec.mode !== "fails" || isSkip(error)) throw error;
-      failed = true;
+
+      // `fails` is checked here rather than with vitest's `test.fails`, which
+      // would also count a typo'd fixture or a failed cleanup as the expected
+      // failure.
+      try {
+        await runStep(file, step, invoke, checks, test);
+      } catch (error) {
+        if (spec.mode !== "fails" || isSkip(error)) throw error;
+        failed = true;
+        break;
+      }
     }
     if (spec.mode === "fails" && !failed) {
       await at(file, "fails", spec.location, async () => {
@@ -103,6 +86,97 @@ export async function runTest(
   if (errors.length === 1) throw errors[0];
   if (errors.length > 1) {
     throw new AggregateError(errors, `${spec.name}: ${errors.length} errors`);
+  }
+}
+
+/**
+ * The step's call: a function gets `args` spread, and a `Step` gets the
+ * context and every param.
+ */
+async function prepare(
+  step: ParsedStep,
+  env: Env,
+  modules: Modules,
+  test: TestContext,
+): Promise<() => unknown> {
+  const params = step.params ? await evaluate(step.params, env) : {};
+  return at(env.file, "step", step.location, async () => {
+    const ref = step.call;
+    if (!isPlainObject(params)) throw new TypeError("params must be a map");
+
+    const target = modules[ref.module]?.[ref.export];
+    const name = `${ref.module}#${ref.export}`;
+    if (typeof target === "function") {
+      const { args = [], ...rest } = params;
+      if (Object.keys(rest).length > 0) {
+        throw new TypeError(`${name} is a function, so it takes args`);
+      }
+      if (!Array.isArray(args)) throw new TypeError("args must be a list");
+      return () => target(...args);
+    }
+    if (typeof (target as Partial<Step> | undefined)?.run === "function") {
+      return () => (target as Step).run(test, params);
+    }
+    throw new TypeError(
+      `${name} is neither a function nor an object with a run method`,
+    );
+  });
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  if (typeof value !== "object" || value === null) return false;
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+}
+
+async function runStep(
+  file: string,
+  step: ParsedStep,
+  invoke: () => unknown,
+  checks: Checks,
+  test: TestContext,
+): Promise<void> {
+  const throws = step.expect?.throws;
+  const outcome = await at(file, "step", step.location, async () => {
+    try {
+      return { ok: true, value: await invoke() };
+    } catch (error) {
+      if (throws === undefined || isSkip(error)) throw error;
+      return { ok: false, value: error };
+    }
+  });
+  if (!step.expect) return;
+
+  await at(file, "expect", step.expect.location, async () => {
+    if (throws !== undefined) {
+      checkThrow(outcome, throws, test);
+      return;
+    }
+    for (const [kind, expected] of checks) {
+      if (kind === "equal") test.expect(outcome.value).toEqual(expected);
+      else test.expect(outcome.value).toMatchObject(expected as object);
+    }
+  });
+}
+
+function checkThrow(
+  outcome: { ok: boolean; value: unknown },
+  expected: ExpectedThrow,
+  test: TestContext,
+): void {
+  if (outcome.ok) {
+    throw new Error(
+      `expected the call to throw, but it returned ${inspect(outcome.value)}`,
+    );
+  }
+  if (expected === true) return;
+
+  const error = outcome.value as { message?: unknown; name?: unknown };
+  if (expected.message !== undefined) {
+    test.expect(String(error?.message ?? error)).toContain(expected.message);
+  }
+  if (expected.name !== undefined) {
+    test.expect(error?.name).toBe(expected.name);
   }
 }
 
@@ -178,7 +252,7 @@ function environment(
   file: string,
   fixtures: ReadonlyMap<string, Expr>,
   modules: Modules,
-  context: YamlTestContext,
+  cleanups: Array<() => unknown>,
 ): Env {
   const instances = new Map<ExprFactory, Promise<unknown>>();
 
@@ -194,7 +268,7 @@ function environment(
           `${module}#${name} returned neither a Disposable nor an AsyncDisposable`,
         );
       }
-      context.onCleanup(dispose);
+      cleanups.push(dispose);
       return instance;
     });
   };
@@ -214,7 +288,7 @@ function environment(
   return env;
 }
 
-/** Whether `error` is what `context.test.skip()` throws to stop a test. */
+/** Whether `error` is what `context.skip()` throws to stop a test. */
 function isSkip(error: unknown): boolean {
   return (error as { code?: unknown } | null)?.code === "VITEST_PENDING";
 }
@@ -249,83 +323,6 @@ async function at<T>(
   }
 }
 
-/** `input` is the evaluated args for a call, or params for a runner. */
-async function run(
-  spec: ParsedTest,
-  input: unknown,
-  modules: Modules,
-  context: YamlTestContext,
-): Promise<RunOutcome> {
-  const { runner } = spec;
-  const fn = lookup(modules, runner.ref);
-  try {
-    const value =
-      runner.kind === "call"
-        ? await fn(...(input as Array<unknown>))
-        : await fn(input, context);
-    return { ok: true, value };
-  } catch (error) {
-    if (
-      isSkip(error) ||
-      !spec.verify.some((verifier) => verifier.kind === "throws")
-    ) {
-      throw error;
-    }
-    return { ok: false, error };
-  }
-}
-
-async function verify(
-  verifier: ParsedVerifier,
-  expected: unknown,
-  modules: Modules,
-  context: VerifyContext,
-): Promise<void> {
-  const { expect } = context.test;
-  const { outcome } = context;
-
-  switch (verifier.kind) {
-    case "equal":
-      expect(valueOf(outcome)).toEqual(expected);
-      return;
-    case "match":
-      expect(valueOf(outcome)).toMatchObject(expected as object);
-      return;
-    case "throws":
-      checkThrow(outcome, expected as ExpectedThrow, context);
-      return;
-    case "custom":
-      await lookup(modules, verifier.ref)(expected, context);
-      return;
-  }
-}
-
-function valueOf(outcome: RunOutcome): unknown {
-  if (!outcome.ok) throw outcome.error;
-  return outcome.value;
-}
-
-function checkThrow(
-  outcome: RunOutcome,
-  expected: ExpectedThrow,
-  { test }: VerifyContext,
-): void {
-  if (outcome.ok) {
-    throw new Error(
-      `expected the run to throw, but it returned ${inspect(outcome.value)}`,
-    );
-  }
-  if (expected === true) return;
-
-  const error = outcome.error as { message?: unknown; name?: unknown };
-  if (expected.message !== undefined) {
-    test.expect(String(error?.message ?? error)).toContain(expected.message);
-  }
-  if (expected.name !== undefined) {
-    test.expect(error?.name).toBe(expected.name);
-  }
-}
-
 function lookup(
   modules: Modules,
   ref: ModuleRef,
@@ -337,7 +334,7 @@ function lookup(
   return fn as (...args: Array<unknown>) => unknown;
 }
 
-/** Restores the whole env, so writes a runner or verifier makes are undone too. */
+/** Restores the whole env, so writes a step makes are undone too. */
 function applyEnv(env: Record<string, string | null>): () => void {
   const snapshot = { ...process.env };
   for (const [key, value] of Object.entries(env)) {

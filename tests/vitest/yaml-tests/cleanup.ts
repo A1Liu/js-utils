@@ -1,4 +1,4 @@
-import type { Verifier } from "@a1liu/js-utils/vitest/yaml-tests";
+import { expect } from "vitest";
 
 const events: Array<string> = [];
 
@@ -27,6 +27,15 @@ export async function openAsyncDb(name: string): Promise<Db & AsyncDisposable> {
   };
 }
 
+export function openPlainDb(name: string): Db {
+  events.push(`open ${name}`);
+  return { name, rows: [] };
+}
+
+export function closeDb(db: Db): void {
+  events.push(`close ${db.name}`);
+}
+
 export function insert(db: Db, row: number): number {
   db.rows.push(row);
   return db.rows.length;
@@ -36,9 +45,6 @@ export function takeEvents(): Array<string> {
   return events.splice(0);
 }
 
-export const rowsOf: Verifier<{ db: Db; rows: Array<number> }> = (
-  { db, rows },
-  { test },
-) => {
-  test.expect(db.rows).toEqual(rows);
-};
+export function expectRows(db: Db, rows: Array<number>): void {
+  expect(db.rows).toEqual(rows);
+}

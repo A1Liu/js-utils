@@ -1,25 +1,40 @@
-runner: ./ledger.ts#runLedger
 fixtures:
-  deposits: [5, 10]
-  rows:
-    - { amount: 5 }
-    - { amount: 10 }
+  deposits:
+    call: ./math.ts#list
+    args: [5, 10]
+  ledger:
+    call: ./ledger.ts#openLedger
+    args: [!fixture deposits]
+  broken: # never used, so never called
+    call: ./math.ts#divide
+    args: [1, 0]
 tests:
-  - name: passes fixtures to runners and verifiers
-    params: { deposits: !fixture deposits }
-    verify:
-      - match: { balance: 15 }
-      - verifier: ./ledger.ts#ledgerRows
-        expected: !fixture rows
+  - name: a fixture uses fixtures declared above it
+    steps:
+      - call: ./ledger.ts#rowsOf
+        args: [!fixture ledger]
+        expect: { equal: [{ amount: 5 }, { amount: 10 }] }
 
-  - name: a run that mutates its fixture
-    call: ./math.ts#append
-    args: [!fixture deposits, 0]
-    verify:
-      - equal: [5, 10, 0]
+  - name: a test's steps share one output
+    steps:
+      - call: ./math.ts#append
+        args: [!fixture deposits, 0]
+        expect: { equal: [5, 10, 0] }
+      - call: ./math.ts#append
+        args: [!fixture deposits, 1]
+        expect: { equal: [5, 10, 0, 1] }
 
-  - name: leaves the next test's copy alone
-    call: ./math.ts#append
-    args: [!fixture deposits, 0]
-    verify:
-      - equal: [5, 10, 0]
+  - name: each test gets its own output
+    steps:
+      - call: ./math.ts#append
+        args: [!fixture deposits, 0]
+        expect: { equal: [5, 10, 0] }
+
+  - name: anchors repeat data, a fresh copy at each use
+    steps:
+      - call: ./math.ts#append
+        args: [&list [1], 2]
+        expect: { equal: [1, 2] }
+      - call: ./math.ts#append
+        args: [*list, 3]
+        expect: { equal: [1, 3] }

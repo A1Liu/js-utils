@@ -6,7 +6,6 @@ import {
   isSeq,
   Scalar,
   visit,
-  type CollectionTag,
   type Document,
   type LineCounter,
   type Node,
@@ -50,7 +49,7 @@ type FieldValue<F> = F extends `${infer T}?`
 export type Shaped<S extends Shape> = { [K in keyof S]: FieldValue<S[K]> };
 
 export const FIXTURE = "!fixture";
-export const FACTORY = "!factory";
+export const FROM = "!from";
 
 /** Keeps `!fixture name` a plain scalar for the expression builder. */
 export const fixtureTag: ScalarTag = {
@@ -58,11 +57,10 @@ export const fixtureTag: ScalarTag = {
   resolve: (name) => name,
 };
 
-/** Keeps `!factory` a tagged map for the expression builder. */
-export const factoryTag: CollectionTag = {
-  tag: FACTORY,
-  collection: "map",
-  resolve: (map) => map,
+/** Keeps `!from id.path` a plain scalar for the expression builder. */
+export const fromTag: ScalarTag = {
+  tag: FROM,
+  resolve: (path) => path,
 };
 
 export class YamlTestsError extends Error {
@@ -109,14 +107,11 @@ export class TreeReader {
     return { node: target, location };
   }
 
-  /** `unalias`, for structure: fixtures and factories only go in expressions. */
+  /** `unalias`, for structure: `!fixture` and `!from` only go in expressions. */
   resolve(node: Node): { node: Node; location: Location } {
     const { node: target, location } = this.unalias(node);
-    if (target.tag === FIXTURE || target.tag === FACTORY) {
-      return this.fail(
-        location,
-        `${target.tag} only works in args, params, expectations and fixtures`,
-      );
+    if (target.tag === FIXTURE || target.tag === FROM) {
+      return this.fail(location, `${target.tag} only works in args and expect`);
     }
     return { node: target, location };
   }
@@ -215,7 +210,7 @@ export class TreeReader {
         : [source];
       for (const map of maps) {
         const { node: from, location } = this.unalias(map);
-        if (!isMap(from) || from.tag === FACTORY) {
+        if (!isMap(from)) {
           return this.fail(location, "a merge takes maps");
         }
         for (const [key, value] of this.entriesOf(from)) {

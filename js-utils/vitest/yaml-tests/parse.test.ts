@@ -1,125 +1,98 @@
 import { describe, expect, it } from "vitest";
-import {
-  parseRef,
-  parseYamlTests,
-  YamlTestsError,
-  type ParsedTest,
-} from "./parse.js";
-import { evaluate } from "./runtime.js";
+import { parseRef, parseYamlTests, YamlTestsError } from "./parse.js";
 
 const parse = (source: string) => parseYamlTests(source, "x.test.yaml");
 
-const inputOf = async ({ runner }: ParsedTest): Promise<unknown> => {
-  const input = runner.kind === "call" ? runner.args : runner.params;
-  const env = {
-    file: "x.test.yaml",
-    fixtures: new Map(),
-    factory: () => Promise.reject(new Error("unexpected factory")),
-  };
-  return input && evaluate(input, env);
-};
-
 describe("parseYamlTests", () => {
-  it("lists each module once, in first-use order", async () => {
-    const { modules, tests } = parse(`
-call: ./a.ts#f
+  it("lists each module once, in first-use order", () => {
+    const { modules, fixtures, tests } = parse(`
+fixtures:
+  db: { call: ./db.ts#open, cleanup: ./db.ts#close }
 tests:
   - name: one
-    verify:
-      - verifier: ./b.ts
+    steps:
+      - call: ./a.ts#f
+      - call: ./b.ts
   - name: two
-    call: ./a.ts#g
+    steps: [{ call: ./a.ts#g }]
 `);
 
-    expect(modules).toEqual(["./a.ts", "./b.ts"]);
-    expect(tests[1].runner).toMatchObject({
-      kind: "call",
-      ref: { module: "./a.ts", export: "g" },
+    expect(modules).toEqual(["./db.ts", "./a.ts", "./b.ts"]);
+    expect(fixtures.get("db")).toMatchObject({
+      call: { module: "./db.ts", export: "open" },
+      cleanup: { module: "./db.ts", export: "close" },
+      args: { kind: "array", items: [] },
     });
-    expect(await inputOf(tests[1])).toEqual([]);
-    expect(tests[0].verify).toMatchObject([
-      {
-        kind: "custom",
-        ref: { module: "./b.ts", export: "default" },
-        expected: undefined,
-      },
-    ]);
+    expect(tests[0].steps[1].call).toEqual({
+      module: "./b.ts",
+      export: "default",
+    });
   });
 
-  it("lets a test's call override the file's runner", () => {
+  it("merges the file's env into each test's", () => {
     const { tests } = parse(`
-runner: ./h.ts#run
-params: { a: 1 }
+env: { A: a, B: b }
 tests:
-  - name: uses the runner
-  - name: uses the call
-    call: ./m.ts#f
-    args: [1]
+  - name: t
+    env: { B: ~ }
+    steps: [{ call: ./m.ts }]
 `);
 
-    expect(tests.map((test) => test.runner.kind)).toEqual(["runner", "call"]);
+    expect(tests[0].env).toEqual({ A: "a", B: null });
   });
 
-  it("locates tests and verifiers, through aliases", () => {
+  it("parses expectations", () => {
     const { tests } = parse(`
-call: ./m.ts
+tests:
+  - name: t
+    steps:
+      - call: ./m.ts
+        expect: { equal: null, match: { a: 1 } }
+      - call: ./m.ts
+        expect: { throws: { name: RangeError } }
+`);
+    const [values, throws] = tests[0].steps;
+
+    expect(values.expect).toMatchObject({
+      equal: { kind: "value", value: null },
+      match: { kind: "map" },
+      throws: undefined,
+    });
+    expect(throws.expect).toMatchObject({ throws: { name: "RangeError" } });
+  });
+
+  it("locates tests and steps, through aliases", () => {
+    const { tests } = parse(`
 tests:
   - name: a
-    verify: &shared
-      - equal: 1
-      - throws: true
+    steps: &shared
+      - call: ./m.ts
+      - call: ./m.ts
   - name: b
-    verify: *shared
+    steps: *shared
 `);
 
-    expect(tests[0].location).toEqual({ line: 4, column: 5 });
-    expect(tests[0].verify.map((verifier) => verifier.location)).toEqual([
+    expect(tests[0].location).toEqual({ line: 3, column: 5 });
+    expect(tests[0].steps.map((step) => step.location)).toEqual([
+      { line: 5, column: 9 },
       { line: 6, column: 9 },
-      { line: 7, column: 9 },
     ]);
-    expect(tests[1].verify[1].location).toEqual({ line: 7, column: 9 });
+    expect(tests[1].steps[1].location).toEqual({ line: 6, column: 9 });
   });
 
   it("locates an expression reached through an alias at the alias", () => {
     const { tests } = parse(`
-call: ./m.ts
 tests:
   - name: a
-    args: &args [1]
+    steps: [{ call: ./m.ts, args: &args [1] }]
   - name: b
-    args: *args
+    steps: [{ call: ./m.ts, args: *args }]
 `);
 
-    expect(
-      tests.map(({ runner }) => runner.kind === "call" && runner.args.location),
-    ).toEqual([
-      { line: 5, column: 17 },
-      { line: 7, column: 11 },
+    expect(tests.map((test) => test.steps[0].args.location)).toEqual([
+      { line: 4, column: 41 },
+      { line: 6, column: 35 },
     ]);
-  });
-
-  it("locates merged-in verifiers where they're written", () => {
-    const { tests } = parse(`
-call: ./m.ts
-tests:
-  - name: a
-    <<: { verify: [{ equal: 1 }] }
-`);
-
-    expect(tests[0].verify[0].location).toEqual({ line: 5, column: 20 });
-  });
-
-  it("treats an explicit null as the test's own params", async () => {
-    const { tests } = parse(`
-runner: ./h.ts
-params: { a: 1 }
-tests:
-  - name: a
-    params: ~
-`);
-
-    expect(tests[0].runner.kind).toBe("runner");
-    expect(await inputOf(tests[0])).toBeNull();
   });
 
   it.each([
@@ -133,53 +106,62 @@ tests:
     expect(parseRef(text)).toEqual(expected);
   });
 
+  const step = "{ call: ./m.ts }";
+
   it.each([
     ["malformed YAML", "tests: [", /x\.test\.yaml/],
+    ["no tests", "tests: []", /tests must not be empty/],
+    ["a test without steps", "tests: [{ name: a }]", /a test needs steps/],
+    ["empty steps", "tests: [{ name: a, steps: [] }]", /steps must not be/],
     [
-      "an empty verifier",
-      "call: ./m.ts\ntests: [{ name: a, verify: [{}] }]",
-      /a verifier is one of/,
-    ],
-    ["no tests", "call: ./m.ts\ntests: []", /tests/],
-    [
-      "no runner or call",
-      "tests: [{ name: a }]",
-      /neither a runner nor a call/,
+      "a step without a call",
+      "tests: [{ name: a, steps: [{ args: [] }] }]",
+      /a step needs call/,
     ],
     [
-      "both runner and call",
-      "runner: ./h.ts\ncall: ./m.ts\ntests: [{ name: a }]",
-      /both runner and call/,
+      "an empty expect",
+      "tests: [{ name: a, steps: [{ call: ./m.ts, expect: {} }] }]",
+      /expect takes equal, match and throws/,
     ],
     [
-      "args with a runner",
-      "runner: ./h.ts\ntests: [{ name: a, args: [] }]",
-      /takes params, not args/,
+      "a misspelled expectation",
+      "tests: [{ name: a, steps: [{ call: ./m.ts, expect: { equals: 1 } }] }]",
+      /expect takes equal, match and throws/,
     ],
     [
-      "params with a call",
-      "call: ./m.ts\ntests: [{ name: a, params: 1 }]",
-      /takes args, not params/,
+      "a throw and a value in one expect",
+      "tests: [{ name: a, steps: [{ call: ./m.ts, expect: { throws: true, equal: 1 } }] }]",
+      /both a throw and a value/,
     ],
     [
       "two modes",
-      "call: ./m.ts\ntests: [{ name: a, skip: true, fails: true }]",
+      `tests: [{ name: a, skip: true, fails: true, steps: [${step}] }]`,
       /more than one/,
     ],
     [
       "a number in env",
-      "call: ./m.ts\nenv: { A: 1.10 }\ntests: [{ name: a }]",
+      `env: { A: 1.10 }\ntests: [{ name: a, steps: [${step}] }]`,
       /quote it/,
     ],
     [
-      "an extra key on a verifier",
-      "call: ./m.ts\ntests: [{ name: a, verify: [{ equal: 1, extra: 2 }] }]",
-      /a verifier is one of/,
+      "tests that aren't a list",
+      "tests: { name: a }",
+      /x\.test\.yaml:1:8: tests must be a list/,
     ],
     [
-      "tests that aren't a list",
-      "call: ./m.ts\ntests: { name: a }",
-      /x\.test\.yaml:2:8: tests must be a list/,
+      "a fixture without a call",
+      `fixtures: { f: { args: [] } }\ntests: [{ name: a, steps: [${step}] }]`,
+      /fixture f needs call/,
+    ],
+    [
+      "a bad step id",
+      "tests: [{ name: a, steps: [{ id: a.b, call: ./m.ts }] }]",
+      /a step id is letters/,
+    ],
+    [
+      "two steps with one id",
+      "tests: [{ name: a, steps: [{ id: s, call: ./m.ts }, { id: s, call: ./m.ts }] }]",
+      /two steps have id s/,
     ],
   ])("rejects %s", (_, source, message) => {
     expect(() => parse(source)).toThrow(YamlTestsError);

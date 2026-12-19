@@ -1,43 +1,69 @@
-call: ./math.ts#add
 tests:
   - name: adds two numbers
-    args: [1, 2]
-    verify:
-      - equal: 3
-
-  - name: a test can call another export
-    call: ./math.ts#divide
-    args: [6, 3]
-    verify:
-      - equal: 2
+    steps:
+      - call: ./math.ts#add
+        args: [1, 2]
+        expect: { equal: 3 }
 
   - name: expects a throw
-    call: ./math.ts#divide
-    args: [1, 0]
-    verify:
-      - throws: division by zero
-      - throws: { name: RangeError }
+    steps:
+      - call: ./math.ts#divide
+        args: [1, 0]
+        expect:
+          throws: { message: division by zero, name: RangeError }
+
+  - name: uses an earlier step's output
+    steps:
+      - id: split
+        call: ./math.ts#divmod
+        args: [7, 2]
+        expect: { equal: { quotient: 3, remainder: 1 } }
+      - call: ./math.ts#add
+        args: [!from split.quotient, !from split.remainder]
+        expect: { equal: 4 }
+
+  - name: an expected throw is the step's output
+    steps:
+      - id: division
+        call: ./math.ts#divide
+        args: [1, 0]
+        expect: { throws: true }
+      - call: ./math.ts#identity
+        args: [!from division.name]
+        expect: { equal: RangeError }
 
   - name: fails when the value differs
     fails: true
-    args: [1, 2]
-    verify:
-      - equal: 4
+    steps:
+      - call: ./math.ts#add
+        args: [1, 2]
+        expect: { equal: 4 }
 
   - name: fails when an expected throw doesn't happen
     fails: true
-    args: [1, 2]
-    verify:
-      - throws: true
+    steps:
+      - call: ./math.ts#add
+        args: [1, 2]
+        expect: { throws: true }
 
   - name: fails when an unexpected throw happens
     fails: true
-    call: ./math.ts#divide
-    args: [1, 0]
-    verify:
-      - equal: 0
+    steps:
+      - call: ./math.ts#divide
+        args: [1, 0]
+        expect: { equal: 0 }
+
+  - name: fails at a later step
+    fails: true
+    steps:
+      - call: ./math.ts#add
+        args: [1, 2]
+        expect: { equal: 3 }
+      - call: ./math.ts#divide
+        args: [1, 0]
 
   - name: keeps non-finite numbers
-    args: [.inf, 1]
-    verify:
-      - equal: .inf
+    steps:
+      - call: ./math.ts#add
+        args: [.inf, 1]
+        expect: { equal: .inf }

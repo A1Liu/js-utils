@@ -1,21 +1,22 @@
 // Usage:
 //
 //   fixtures:
-//     db: !factory
+//     db:
 //       call: "@a1liu/js-utils/vitest/yaml-tests/postgres#connect"
 //       args: [{ setup: "CREATE TABLE items (id int, name text)" }]
-//   runner: "@a1liu/js-utils/vitest/yaml-tests/postgres#query"
 //   tests:
 //     - name: inserts
-//       params: { db: !fixture db, sql: "INSERT INTO items VALUES (1, 'a')" }
-//       verify:
-//         - verifier: "@a1liu/js-utils/vitest/yaml-tests/postgres#rows"
-//           expected: { db: !fixture db, table: items, rows: [{ id: 1 }] }
+//       steps:
+//         - call: "@a1liu/js-utils/vitest/yaml-tests/postgres#query"
+//           args: [{ db: !fixture db, sql: "INSERT INTO items VALUES (1, 'a')" }]
+//         - call: "@a1liu/js-utils/vitest/yaml-tests/postgres#rows"
+//           args: [{ db: !fixture db, table: items, rows: [{ id: 1 }] }]
 
 import stringify from "fast-json-stable-stringify";
 import pg from "pg";
 import { z } from "zod";
-import type { Runner, Verifier } from "./types.js";
+import { expect } from "vitest";
+import { skip } from "./skip.js";
 
 /** A client whose `search_path` starts with a schema of its own. */
 export class PostgresConnection implements AsyncDisposable {
@@ -50,14 +51,21 @@ export interface ConnectOptions {
   isolation?: "schema" | "database";
   /** SQL to run in the new schema before the test, e.g. `CREATE TABLE`s. */
   setup?: string;
+  /** What to do without `DATABASE_URL`. Defaults to `skip`. */
+  whenUnavailable?: "skip" | "fail";
 }
 
-/* A `!factory` for a connection in a fresh schema */
+/** A fixture for a connection, in a fresh schema or database if asked. */
 export async function connect(
   options: ConnectOptions = {},
-): Promise<PostgresConnection | null> {
+): Promise<PostgresConnection> {
   const url = process.env.DATABASE_URL;
-  if (!url) return null;
+  if (!url) {
+    if (options.whenUnavailable === "fail") {
+      throw new Error("DATABASE_URL is not set");
+    }
+    return skip("DATABASE_URL is not set");
+  }
 
   const conn = await (async (): Promise<PostgresConnection> => {
     const id = `yaml_test_${crypto.randomUUID().replaceAll("-", "")}`;
@@ -129,22 +137,19 @@ const Connection = z.instanceof(PostgresConnection, {
 
 const QueryParams = z
   .object({
-    db: Connection.nullable(),
+    db: Connection,
     sql: z.string(),
     values: z.array(z.unknown()).optional(),
-    whenUnavailable: z.enum(["skip", "fail"]).default("skip"),
   })
   .strict();
 
 /** Runs `sql` and returns its rows, or the last statement's for several. */
-export const query: Runner = async (params, { test }) => {
-  const { db, sql, values, whenUnavailable } = QueryParams.parse(params);
-  if (!db) {
-    if (whenUnavailable === "skip") test.skip("DATABASE_URL is not set");
-    throw new Error("DATABASE_URL is not set");
-  }
+export async function query(
+  params: z.input<typeof QueryParams>,
+): Promise<Array<Record<string, unknown>>> {
+  const { db, sql, values } = QueryParams.parse(params);
   return rowsOf(await db.client.query(sql, values));
-};
+}
 
 const RowsExpected = z
   .object({
@@ -161,10 +166,10 @@ const RowsExpected = z
     "set exactly one of table or sql",
   );
 
-/**
- * Checks the rows of `table` or `sql` against `rows`
- */
-export const rows: Verifier = async (expected, { test }) => {
+/** Checks the rows of `table` or `sql` against `rows`. */
+export async function rows(
+  expected: z.input<typeof RowsExpected>,
+): Promise<void> {
   const parsed = RowsExpected.parse(expected);
   const { db, table, values, ordered } = parsed;
   const sql =
@@ -183,9 +188,9 @@ export const rows: Verifier = async (expected, { test }) => {
     ),
   );
 
-  if (ordered) test.expect(actual).toEqual(wanted);
-  else test.expect(sorted(actual)).toEqual(sorted(wanted));
-};
+  if (ordered) expect(actual).toEqual(wanted);
+  else expect(sorted(actual)).toEqual(sorted(wanted));
+}
 
 function rowsOf(
   result: pg.QueryResult | Array<pg.QueryResult>,

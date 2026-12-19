@@ -151,6 +151,84 @@ tests:
     expect(log).toEqual(["dispose first"]);
   });
 
+  it.each([
+    ["its expect fails", "", "{ match: { name: b } }"],
+    ["it returns instead of throwing", "", "{ throws: true }"],
+    ["it fails as expected", "fails: true", "{ equal: 1 }"],
+  ])("disposes a step's output when %s", async (_, mode, expectation) => {
+    const source = `
+tests:
+  - name: t
+    ${mode}
+    steps: [{ call: ./m.ts#open, args: [a], expect: ${expectation} }]
+`;
+
+    await run(source).catch(() => {});
+    expect(log).toEqual(["dispose a"]);
+  });
+
+  it.each([
+    [
+      "args that aren't a list",
+      `
+tests:
+  - name: t
+    steps:
+      - call: ./m.ts#add
+        args:
+          a: 1
+`,
+      "args must be a list",
+      "x.test.yaml:7:11",
+    ],
+    [
+      "args from a missing key, over default args",
+      `
+defaults: { call: ./m.ts#add, args: [1, 2] }
+tests:
+  - name: t
+    steps:
+      - { id: s, call: ./m.ts#id, args: [{ list: [1] }] }
+      - { args: !from s.lst }
+`,
+      "args must be a list",
+      "x.test.yaml:7:23",
+    ],
+    [
+      "default args that aren't a list",
+      `
+defaults: { call: ./m.ts#add, args: 5 }
+tests: [{ name: t, steps: [{ expect: { equal: 0 } }] }]
+`,
+      "args must be a list",
+      "x.test.yaml:2:37",
+    ],
+    [
+      "default params that aren't a map",
+      `
+defaults: { call: ./m.ts#capture, params: [1, 2] }
+tests: [{ name: t, steps: [{ expect: { equal: {} } }] }]
+`,
+      "params must be a map",
+      "x.test.yaml:2:43",
+    ],
+    [
+      "a default param for a function",
+      `
+defaults: { params: { a: 1 } }
+tests: [{ name: t, steps: [{ call: ./m.ts#add, args: [1, 2] }] }]
+`,
+      "./m.ts#add is a function, so it takes args, not a",
+      "x.test.yaml:2:26",
+    ],
+  ])("fails on %s, where it's written", async (_, source, message, at) => {
+    const error = await run(source).catch((error: Error) => error);
+
+    expect(error).toBeInstanceOf(TypeError);
+    expect((error as Error).message).toBe(message);
+    expect((error as Error).stack).toContain(at);
+  });
+
   it("passes on a factory that makes null", async () => {
     const source = `
 fixtures:

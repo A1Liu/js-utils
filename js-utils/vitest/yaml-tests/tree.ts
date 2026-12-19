@@ -47,6 +47,11 @@ type FieldValue<F> = F extends `${infer T}?`
         ? Node
         : never;
 
+export interface ShapeOptions {
+  /** Fail on keys the shape doesn't name. */
+  strict?: boolean;
+}
+
 export type Shaped<S extends Shape> = { [K in keyof S]: FieldValue<S[K]> };
 
 export const FIXTURE = "!fixture";
@@ -173,10 +178,31 @@ export class TreeReader {
   /**
    * The map `node` refers to, with each field checked against `shape`. Fails on
    * a missing field that isn't optional or a field of the wrong type; keys
-   * `shape` doesn't name are ignored.
+   * `shape` doesn't name are ignored unless `strict`.
    */
-  expectShape<S extends Shape>(node: Node, what: string, shape: S): Shaped<S> {
-    const map = this.expectMap(node, what);
+  expectShape<S extends Shape>(
+    node: Node,
+    what: string,
+    shape: S,
+    options: ShapeOptions = {},
+  ): Shaped<S> {
+    return this.readShape(this.expectMap(node, what), what, shape, options);
+  }
+
+  /** `expectShape`, for a map already decomposed. */
+  readShape<S extends Shape>(
+    map: MapNode,
+    what: string,
+    shape: S,
+    { strict = false }: ShapeOptions = {},
+  ): Shaped<S> {
+    if (strict) {
+      for (const [key, value] of map.entries) {
+        if (!Object.hasOwn(shape, key)) {
+          this.fail(this.locate(value), `${what} doesn't take ${key}`);
+        }
+      }
+    }
 
     const fields: Record<string, unknown> = {};
     for (const [key, field] of Object.entries(shape)) {

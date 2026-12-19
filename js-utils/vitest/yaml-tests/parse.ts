@@ -174,7 +174,7 @@ function parseTest(
 
 function parseStep(ctx: ParseContext, node: Node, scope: Scope): ParsedStep {
   const { reader } = ctx;
-  const fields = reader.expectShape(node, "a step", STEP);
+  const fields = reader.expectShape(node, "a step", STEP, { strict: true });
   const location = reader.locate(node);
   if (fields.id !== undefined && !/^[A-Za-z_][\w-]*$/.test(fields.id)) {
     reader.fail(location, "a step id is letters, digits, _ and -");

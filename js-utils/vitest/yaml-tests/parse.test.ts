@@ -34,6 +34,18 @@ tests:
     });
   });
 
+  it("ignores keys it doesn't know at the top level and on tests", () => {
+    const { tests } = parse(`
+call: ./m.ts
+tests:
+  - name: t
+    verify: []
+    steps: [{ call: ./m.ts }]
+`);
+
+    expect(tests[0].steps).toHaveLength(1);
+  });
+
   it("merges the file's env into each test's", () => {
     const { tests } = parse(`
 env: { A: a, B: b }
@@ -219,6 +231,16 @@ tests:
       "a step output in a fixture",
       `fixtures: { a: [!from s] }\ntests: [{ name: t, steps: [${step}] }]`,
       /!from only works in a test's steps/,
+    ],
+    [
+      "a misspelled key on a step",
+      "tests: [{ name: a, steps: [{ call: ./m.ts, expcet: { equal: 1 } }] }]",
+      /x\.test\.yaml:1:52: a step doesn't take expcet/,
+    ],
+    [
+      "a test's key on a step",
+      "tests: [{ name: a, steps: [{ call: ./m.ts, fails: true }] }]",
+      /a step doesn't take fails/,
     ],
   ])("rejects %s", (_, source, message) => {
     expect(() => parse(source)).toThrow(YamlTestsError);

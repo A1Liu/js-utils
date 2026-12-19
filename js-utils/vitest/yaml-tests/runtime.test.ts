@@ -403,6 +403,16 @@ tests: [{ name: t, steps: [{ call: ./m.ts#id, args: [!fixture plain] }] }]
         "call: ./m.ts#fail",
         "throws: { todo: true, message: other }",
       ],
+      [
+        "a call doesn't throw yet",
+        "call: ./m.ts#add, args: [1, 2]",
+        "todo: true, throws: true",
+      ],
+      [
+        "a call doesn't throw the message yet",
+        "call: ./m.ts#add, args: [1, 2]",
+        "todo: true, throws: failed",
+      ],
     ])("passes and runs later steps when %s", async (_, call, expectation) => {
       const source = `
 tests:
@@ -446,6 +456,12 @@ tests:
         "call: ./m.ts#fail",
         "{ throws: { todo: true, message: failed } }",
         "x.test.yaml:6:56",
+      ],
+      [
+        "a throw, with todo in expect,",
+        "call: ./m.ts#fail",
+        "{ todo: true, throws: failed }",
+        "x.test.yaml:6:46",
       ],
     ])("fails at todo when %s holds", async (_, call, expectation, at) => {
       const source = `

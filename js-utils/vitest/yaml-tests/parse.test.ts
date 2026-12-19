@@ -113,8 +113,10 @@ tests:
         expect: { throws: { todo: true } }
       - call: ./m.ts
         expect: { todo: false, equal: 1 }
+      - call: ./m.ts
+        expect: { todo: true, throws: true }
 `);
-    const [value, throws, done] = tests[0].steps;
+    const [value, throws, done, eventually] = tests[0].steps;
 
     expect(value.expect?.todo).toEqual({ line: 6, column: 25 });
     expect(throws.expect).toMatchObject({
@@ -122,6 +124,10 @@ tests:
       todo: { line: 8, column: 35 },
     });
     expect(done.expect?.todo).toBeUndefined();
+    expect(eventually.expect).toMatchObject({
+      throws: true,
+      todo: { line: 12, column: 25 },
+    });
   });
 
   it("locates tests and steps, through aliases", () => {
@@ -270,9 +276,9 @@ tests:
       /expect takes equal, match and throws/,
     ],
     [
-      "todo beside throws",
-      "tests: [{ name: a, steps: [{ call: ./m.ts, expect: { todo: true, throws: true } }] }]",
-      /x\.test\.yaml:1:60: a throw's todo goes in throws/,
+      "todo in expect and in throws",
+      "tests: [{ name: a, steps: [{ call: ./m.ts, expect: { todo: true, throws: { todo: true } } }] }]",
+      /x\.test\.yaml:1:82: set todo in expect or in throws, not both/,
     ],
     [
       "a todo that isn't a boolean",

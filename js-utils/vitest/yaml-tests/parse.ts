@@ -233,21 +233,24 @@ function parseExpect(
   if (throws && keys.length > 1) {
     return reader.fail(location, "expect can't check both a throw and a value");
   }
-  const todo = entries.get("todo");
-  if (throws && todo) {
-    return reader.fail(reader.locate(todo), "a throw's todo goes in throws");
-  }
-
   const expr = (key: string) => {
     const value = entries.get(key);
     return value && parseExpr(ctx, value, scope);
   };
   const thrown = throws && parseThrows(ctx, throws);
+  const todo = entries.get("todo");
+  if (todo && thrown?.todo) {
+    return reader.fail(
+      reader.locate(thrown.todo),
+      "set todo in expect or in throws, not both",
+    );
+  }
+  const todoNode = todo ?? thrown?.todo;
   return {
     equal: expr("equal"),
     match: expr("match"),
     throws: thrown?.throws,
-    todo: thrown ? thrown.todo : todo && parseTodo(ctx, todo),
+    todo: todoNode && parseTodo(ctx, todoNode),
     location,
   };
 }
@@ -282,7 +285,7 @@ function parseEnv(
 function parseThrows(
   ctx: ParseContext,
   node: Node,
-): { throws: ExpectedThrow; todo?: Location } {
+): { throws: ExpectedThrow; todo?: Node } {
   const { reader } = ctx;
   const { node: target, location } = reader.resolve(node);
   if (isScalar(target) && target.value === true) return { throws: true };
@@ -292,8 +295,7 @@ function parseThrows(
   if (isMap(target)) {
     const map = reader.expectMap(node, "throws");
     const { message, name } = reader.readShape(map, "throws", THROWS);
-    const todo = map.entries.get("todo");
-    return { throws: { message, name }, todo: todo && parseTodo(ctx, todo) };
+    return { throws: { message, name }, todo: map.entries.get("todo") };
   }
   return reader.fail(
     location,

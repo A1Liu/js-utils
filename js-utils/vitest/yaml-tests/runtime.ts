@@ -27,9 +27,7 @@ export function defineYamlTests(file: string, modules: Modules): void {
   const parsed = parseYamlTests(readFileSync(file, "utf8"), file);
   for (const spec of parsed.tests) {
     const register =
-      spec.mode === "skip" || spec.mode === "only"
-        ? test.sequential[spec.mode]
-        : test.sequential;
+      spec.mode === "run" ? test.sequential : test.sequential[spec.mode];
     register(spec.name, (context) =>
       runTest(file, spec, parsed, modules, context),
     );
@@ -55,7 +53,6 @@ export async function runTest(
 
   const errors: Array<unknown> = [];
   try {
-    let failed = false;
     for (const step of spec.steps) {
       const invoke = await prepare(step, defaults, env, modules, test);
       const checks: Checks = [];
@@ -63,24 +60,15 @@ export async function runTest(
         const expr = step.expect?.[kind];
         if (expr) checks.push([kind, await evaluate(expr, env)]);
       }
-
-      // `fails` is checked here rather than with vitest's `test.fails`, which
-      // would also count a typo'd fixture or a failed cleanup as the expected
-      // failure.
-      let output: unknown;
-      try {
-        output = await runStep(file, step, invoke, checks, test, disposeLater);
-      } catch (error) {
-        if (spec.mode !== "fails" || isSkip(error)) throw error;
-        failed = true;
-        break;
-      }
+      const output = await runStep(
+        file,
+        step,
+        invoke,
+        checks,
+        test,
+        disposeLater,
+      );
       if (step.id !== undefined) env.outputs.set(step.id, output);
-    }
-    if (spec.mode === "fails" && !failed) {
-      await at(file, "fails", spec.location, async () => {
-        throw new Error("expected this test to fail, but it passed");
-      });
     }
   } catch (error) {
     errors.push(error);
@@ -198,7 +186,11 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return proto === Object.prototype || proto === null;
 }
 
-/** The step's output: what the call returned, or what it threw if expected. */
+/**
+ * The step's output: what the call returned, or what it threw if expected.
+ * A `todo` expectation must not hold; its step has no output if the call
+ * returned where a throw was expected, or the other way around.
+ */
 async function runStep(
   file: string,
   step: ParsedStep,
@@ -207,30 +199,55 @@ async function runStep(
   test: TestContext,
   disposeLater: DisposeLater,
 ): Promise<unknown> {
-  const throws = step.expect?.throws;
+  const { expect } = step;
+  const throws = expect?.throws;
   const outcome = await at(file, step.id ?? "step", step.location, async () => {
     try {
       const value = await invoke();
       disposeLater(value);
       return { ok: true, value };
     } catch (error) {
-      if (throws === undefined || isSkip(error)) throw error;
+      if (isSkip(error) || (throws === undefined && !expect?.todo)) throw error;
       return { ok: false, value: error };
     }
   });
-  if (!step.expect) return outcome.value;
+  if (!expect) return outcome.value;
 
-  return at(file, "expect", step.expect.location, async () => {
-    if (throws !== undefined) {
-      checkThrow(outcome, throws, test);
-      return outcome.value;
-    }
-    for (const [kind, expected] of checks) {
-      if (kind === "equal") test.expect(outcome.value).toEqual(expected);
-      else test.expect(outcome.value).toMatchObject(expected as object);
-    }
+  const check = () =>
+    at(file, "expect", expect.location, async () => {
+      if (throws !== undefined) return checkThrow(outcome, throws, test);
+      if (!outcome.ok) throw outcome.value;
+      for (const [kind, expected] of checks) {
+        if (kind === "equal") test.expect(outcome.value).toEqual(expected);
+        else test.expect(outcome.value).toMatchObject(expected as object);
+      }
+    });
+  if (!expect.todo) {
+    await check();
     return outcome.value;
+  }
+
+  try {
+    await check();
+  } catch (error) {
+    const { line, column } = expect.todo;
+    await test.annotate(`${line}:${column}: ${firstLine(error)}`, "todo");
+    if (outcome.ok === (throws === undefined)) return outcome.value;
+    return new NoOutput(outcome.ok ? "it didn't throw" : "it threw");
+  }
+  return at(file, "todo", expect.todo, async () => {
+    throw new Error("this expectation holds now, so remove todo");
   });
+}
+
+/** What a `todo` step gives later steps when it has no output. */
+class NoOutput {
+  constructor(readonly reason: string) {}
+}
+
+function firstLine(error: unknown): string {
+  const message = (error as { message?: unknown } | null)?.message ?? error;
+  return String(message).split("\n")[0];
 }
 
 function checkThrow(
@@ -306,6 +323,12 @@ export async function evaluate(
       return env.factory(expr);
     case "from": {
       let value = env.outputs.get(expr.id);
+      if (value instanceof NoOutput) {
+        const message = `${expr.id} has no output: ${value.reason}, and its expect is todo`;
+        return at(env.file, "from", expr.location, async () => {
+          throw new TypeError(message);
+        });
+      }
       for (const [index, key] of expr.path.entries()) {
         if (value === null || value === undefined) {
           const path = [expr.id, ...expr.path.slice(0, index)].join(".");

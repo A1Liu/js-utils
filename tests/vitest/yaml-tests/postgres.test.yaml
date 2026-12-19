@@ -56,12 +56,12 @@ tests:
           rows: [{ id: 2 }, { id: 1 }]
 
   - name: checks order when asked
-    fails: true
     steps:
       - params:
           sql: SELECT * FROM (VALUES (1), (2)) AS v (id)
           rows: [{ id: 2 }, { id: 1 }]
           ordered: true
+        expect: { throws: { name: AssertionError } }
 
   - name: gives each test a fresh schema
     steps:

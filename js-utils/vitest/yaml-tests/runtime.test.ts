@@ -47,7 +47,11 @@ const skippable = () =>
     skip: vi.fn((): never => {
       throw skipped;
     }),
-  }) as unknown as TestContext & { skip: ReturnType<typeof vi.fn> };
+    annotate: vi.fn(async () => {}),
+  }) as unknown as TestContext & {
+    skip: ReturnType<typeof vi.fn>;
+    annotate: ReturnType<typeof vi.fn>;
+  };
 
 /** Runs the first test in `source`. */
 const run = (source: string, context: TestContext = skippable()) => {
@@ -152,14 +156,14 @@ tests:
   });
 
   it.each([
-    ["its expect fails", "", "{ match: { name: b } }"],
-    ["it returns instead of throwing", "", "{ throws: true }"],
-    ["it fails as expected", "fails: true", "{ equal: 1 }"],
-  ])("disposes a step's output when %s", async (_, mode, expectation) => {
+    ["its expect fails", "{ match: { name: b } }"],
+    ["it returns instead of throwing", "{ throws: true }"],
+    ["its todo expect doesn't hold", "{ todo: true, equal: 1 }"],
+    ["it has no output for a todo throw", "{ throws: { todo: true } }"],
+  ])("disposes a step's output when %s", async (_, expectation) => {
     const source = `
 tests:
   - name: t
-    ${mode}
     steps: [{ call: ./m.ts#open, args: [a], expect: ${expectation} }]
 `;
 
@@ -282,21 +286,26 @@ tests:
   });
 
   it.each([
-    ["a step", "", "{ call: ./m.ts#skipping }"],
+    ["a step", "{ call: ./m.ts#skipping }"],
     [
       "a step expecting a throw",
-      "",
       "{ call: ./m.ts#skipping, expect: { throws: true } }",
     ],
-    ["a step in a failing test", "fails: true", "{ call: ./m.ts#skipping }"],
-  ])("skips the test from %s, after cleanups", async (_, mode, step) => {
+    [
+      "a todo step",
+      "{ call: ./m.ts#skipping, expect: { todo: true, equal: 1 } }",
+    ],
+    [
+      "a todo step expecting a throw",
+      "{ call: ./m.ts#skipping, expect: { throws: { todo: true } } }",
+    ],
+  ])("skips the test from %s, after cleanups", async (_, step) => {
     const context = skippable();
     const source = `
 fixtures:
   db: !factory { call: ./m.ts#open, args: [db] }
 tests:
   - name: t
-    ${mode}
     steps: [{ call: ./m.ts#id, args: [!fixture db] }, ${step}]
 `;
 
@@ -322,26 +331,35 @@ tests:
   it.each([
     [
       "params for a function",
-      "{ call: ./m.ts#add, params: { a: 1 } }",
+      "call: ./m.ts#add, params: { a: 1 }",
       "./m.ts#add is a function, so it takes args",
     ],
     [
       "args that aren't a list",
-      "{ call: ./m.ts#add, args: 1 }",
+      "call: ./m.ts#add, args: 1",
       "args must be a list",
     ],
     [
       "an export that can't run",
-      "{ call: ./m.ts#notAStep }",
+      "call: ./m.ts#notAStep",
       "./m.ts#notAStep is neither a function nor an object with a run method",
     ],
     [
       "no call and no default",
-      "{ args: [] }",
+      "args: []",
       "this step has no call, and there's no default",
     ],
-  ])("fails on %s, even when expected to fail", async (_, step, message) => {
-    const source = `tests: [{ name: t, fails: true, steps: [${step}] }]`;
+    [
+      "args that can't be evaluated",
+      "call: ./m.ts#add, args: [!fixture typo, 1]",
+      "no fixture named typo",
+    ],
+  ])("fails on %s, even in a todo step", async (_, step, message) => {
+    const source = `
+tests:
+  - name: t
+    steps: [{ ${step}, expect: { todo: true, equal: 1 } }]
+`;
 
     await expect(run(source)).rejects.toThrow(message);
   });
@@ -358,49 +376,160 @@ tests: [{ name: t, steps: [{ call: ./m.ts#id, args: [!fixture plain] }] }]
     );
   });
 
-  describe("with fails", () => {
+  describe("with todo", () => {
     it.each([
       [
-        "an expectation fails",
-        "{ call: ./m.ts#add, args: [1, 2], expect: { equal: 4 } }",
+        "a value differs",
+        "call: ./m.ts#add, args: [1, 2]",
+        "todo: true, equal: 4",
       ],
       [
-        "a call throws unexpectedly",
-        "{ call: ./m.ts#fail, expect: { equal: 1 } }",
+        "a value doesn't match",
+        "call: ./m.ts#id, args: [{ a: 1 }]",
+        "todo: true, match: { a: 2 }",
       ],
       [
-        "an expected throw doesn't happen",
-        "{ call: ./m.ts#add, args: [1, 2], expect: { throws: true } }",
+        "a call throws instead of returning",
+        "call: ./m.ts#fail",
+        "todo: true, equal: 1",
       ],
-      ["a check step throws", "{ call: ./m.ts#fail }"],
-    ])("passes when %s", async (_, step) => {
-      const source = `tests: [{ name: t, fails: true, steps: [${step}] }]`;
+      [
+        "a call returns instead of throwing",
+        "call: ./m.ts#add, args: [1, 2]",
+        "throws: { todo: true }",
+      ],
+      [
+        "a call throws something else",
+        "call: ./m.ts#fail",
+        "throws: { todo: true, message: other }",
+      ],
+    ])("passes and runs later steps when %s", async (_, call, expectation) => {
+      const source = `
+tests:
+  - name: t
+    steps:
+      - { ${call}, expect: { ${expectation} } }
+      - { call: ./m.ts#record, args: [after] }
+`;
+
+      await expect(run(source)).resolves.toBeUndefined();
+      expect(log).toEqual(["after"]);
+    });
+
+    it("annotates the test with what didn't hold", async () => {
+      const context = skippable();
+      const source = `
+tests:
+  - name: t
+    steps:
+      - call: ./m.ts#add
+        args: [1, 2]
+        expect: { todo: true, equal: 4 }
+`;
+
+      await run(source, context);
+      expect(context.annotate).toHaveBeenCalledWith(
+        "7:25: expected 3 to deeply equal 4",
+        "todo",
+      );
+    });
+
+    it.each([
+      [
+        "a value",
+        "call: ./m.ts#add, args: [1, 2]",
+        "{ todo: true, equal: 3 }",
+        "x.test.yaml:6:59",
+      ],
+      [
+        "a throw",
+        "call: ./m.ts#fail",
+        "{ throws: { todo: true, message: failed } }",
+        "x.test.yaml:6:56",
+      ],
+    ])("fails at todo when %s holds", async (_, call, expectation, at) => {
+      const source = `
+tests:
+  - name: t
+    steps:
+      - { call: ./m.ts#record, args: [before] }
+      - { ${call}, expect: ${expectation} }
+      - { call: ./m.ts#record, args: [after] }
+`;
+      const error = await run(source).catch((error: Error) => error);
+
+      expect((error as Error).message).toBe(
+        "this expectation holds now, so remove todo",
+      );
+      expect((error as Error).stack).toContain(at);
+      expect(log).toEqual(["before"]);
+    });
+
+    it("passes on what a todo step returned", async () => {
+      const source = `
+tests:
+  - name: t
+    steps:
+      - { id: s, call: ./m.ts#add, args: [1, 2], expect: { todo: true, equal: 4 } }
+      - { call: ./m.ts#id, args: [!from s], expect: { equal: 3 } }
+`;
 
       await expect(run(source)).resolves.toBeUndefined();
     });
 
-    it("fails when the test passes", async () => {
+    it("passes on what a todo step threw", async () => {
       const source = `
 tests:
   - name: t
-    fails: true
-    steps: [{ call: ./m.ts#add, args: [1, 2], expect: { equal: 3 } }]
+    steps:
+      - { id: s, call: ./m.ts#fail, expect: { throws: { todo: true, message: other } } }
+      - { call: ./m.ts#id, args: [!from s.message], expect: { equal: failed } }
 `;
 
-      await expect(run(source)).rejects.toThrow(
-        "expected this test to fail, but it passed",
-      );
+      await expect(run(source)).resolves.toBeUndefined();
     });
 
-    it("fails when its args can't be evaluated", async () => {
+    it.each([
+      [
+        "threw",
+        "call: ./m.ts#fail",
+        "todo: true, equal: 1",
+        "s has no output: it threw, and its expect is todo",
+      ],
+      [
+        "returned",
+        "call: ./m.ts#add, args: [1, 2]",
+        "throws: { todo: true }",
+        "s has no output: it didn't throw, and its expect is todo",
+      ],
+    ])(
+      "fails at a reference to a todo step that %s instead",
+      async (_, call, expectation, message) => {
+        const source = `
+tests:
+  - name: t
+    steps:
+      - { id: s, ${call}, expect: { ${expectation} } }
+      - { call: ./m.ts#id, args: [!from s] }
+`;
+        const error = await run(source).catch((error: Error) => error);
+
+        expect(error).toBeInstanceOf(TypeError);
+        expect((error as Error).message).toBe(message);
+        expect((error as Error).stack).toContain("x.test.yaml:6:41");
+      },
+    );
+
+    it("fails on a later step that fails", async () => {
       const source = `
 tests:
   - name: t
-    fails: true
-    steps: [{ call: ./m.ts#add, args: [!fixture typo, 1] }]
+    steps:
+      - { call: ./m.ts#add, args: [1, 2], expect: { todo: true, equal: 4 } }
+      - { call: ./m.ts#fail }
 `;
 
-      await expect(run(source)).rejects.toThrow("no fixture named typo");
+      await expect(run(source)).rejects.toThrow("failed");
     });
 
     it("fails when a cleanup throws", async () => {
@@ -409,8 +538,10 @@ fixtures:
   bad: !factory { call: ./m.ts#open, args: [bad] }
 tests:
   - name: t
-    fails: true
-    steps: [{ call: ./m.ts#id, args: [!fixture bad], expect: { equal: 1 } }]
+    steps:
+      - call: ./m.ts#id
+        args: [!fixture bad]
+        expect: { todo: true, equal: 1 }
 `;
 
       await expect(run(source)).rejects.toThrow("cleanup failed");

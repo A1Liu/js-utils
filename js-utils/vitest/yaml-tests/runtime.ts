@@ -69,13 +69,12 @@ export async function runTest(
       // failure.
       let output: unknown;
       try {
-        output = await runStep(file, step, invoke, checks, test);
+        output = await runStep(file, step, invoke, checks, test, disposeLater);
       } catch (error) {
         if (spec.mode !== "fails" || isSkip(error)) throw error;
         failed = true;
         break;
       }
-      disposeLater(output);
       if (step.id !== undefined) env.outputs.set(step.id, output);
     }
     if (spec.mode === "fails" && !failed) {
@@ -113,31 +112,67 @@ async function prepare(
   modules: Modules,
   test: TestContext,
 ): Promise<() => unknown> {
-  const params = merge(
-    defaults.params ? await evaluate(defaults.params, env) : {},
-    step.params ? await evaluate(step.params, env) : {},
+  const { file } = env;
+  const sources: Array<{ expr: Expr; params: Record<string, unknown> }> = [];
+  for (const { params: expr } of [defaults, step]) {
+    if (!expr) continue;
+    const params = await evaluate(expr, env);
+    if (!isPlainObject(params)) {
+      return fail(file, "params", expr.location, "params must be a map");
+    }
+    sources.push({ expr, params });
+  }
+  const params = sources.reduce<Record<string, unknown>>(
+    (base, source) => merge(base, source.params) as Record<string, unknown>,
+    {},
   );
-  return at(env.file, step.id ?? "step", step.location, async () => {
-    const ref = step.call ?? defaults.call;
-    if (!ref) throw new Error("this step has no call, and there's no default");
-    if (!isPlainObject(params)) throw new TypeError("params must be a map");
-
-    const target = modules[ref.module]?.[ref.export];
-    const name = `${ref.module}#${ref.export}`;
-    if (typeof target === "function") {
-      const { args = [], ...rest } = params;
-      if (Object.keys(rest).length > 0) {
-        throw new TypeError(`${name} is a function, so it takes args`);
-      }
-      if (!Array.isArray(args)) throw new TypeError("args must be a list");
-      return () => target(...args);
-    }
-    if (typeof (target as Partial<Step> | undefined)?.run === "function") {
-      return () => (target as Step).run(test, params);
-    }
-    throw new TypeError(
-      `${name} is neither a function nor an object with a run method`,
+  /** Where `key` is written: in the last source that sets it. */
+  const locate = (key: string): Location => {
+    const { expr } = sources.findLast(({ params }) =>
+      Object.hasOwn(params, key),
+    )!;
+    return (
+      (expr.kind === "map" && expr.entries.get(key)?.location) || expr.location
     );
+  };
+
+  const ref = step.call ?? defaults.call;
+  const target = ref && modules[ref.module]?.[ref.export];
+  const name = ref && `${ref.module}#${ref.export}`;
+  if (typeof target === "function") {
+    const extra = Object.keys(params).find((key) => key !== "args");
+    if (extra !== undefined) {
+      const message = `${name} is a function, so it takes args, not ${extra}`;
+      return fail(file, "params", locate(extra), message);
+    }
+    if (!Object.hasOwn(params, "args")) return () => target();
+    const { args } = params;
+    if (!Array.isArray(args)) {
+      return fail(file, "args", locate("args"), "args must be a list");
+    }
+    return () => target(...args);
+  }
+  if (typeof (target as Partial<Step> | undefined)?.run === "function") {
+    return () => (target as Step).run(test, params);
+  }
+  return fail(
+    file,
+    step.id ?? "step",
+    step.location,
+    ref
+      ? `${name} is neither a function nor an object with a run method`
+      : "this step has no call, and there's no default",
+  );
+}
+
+function fail(
+  file: string,
+  label: string,
+  location: Location,
+  message: string,
+): Promise<never> {
+  return at(file, label, location, async () => {
+    throw new TypeError(message);
   });
 }
 
@@ -170,11 +205,14 @@ async function runStep(
   invoke: () => unknown,
   checks: Checks,
   test: TestContext,
+  disposeLater: DisposeLater,
 ): Promise<unknown> {
   const throws = step.expect?.throws;
   const outcome = await at(file, step.id ?? "step", step.location, async () => {
     try {
-      return { ok: true, value: await invoke() };
+      const value = await invoke();
+      disposeLater(value);
+      return { ok: true, value };
     } catch (error) {
       if (throws === undefined || isSkip(error)) throw error;
       return { ok: false, value: error };

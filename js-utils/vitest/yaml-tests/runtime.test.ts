@@ -1,6 +1,6 @@
-import { describe, expect, it, type TestContext } from "vitest";
+import { describe, expect, it } from "vitest";
 import { parseYamlTests } from "./parse.js";
-import { runTest } from "./runtime.js";
+import { YamlTest } from "./runtime.js";
 import type { Runner } from "./types.js";
 
 const log: Array<string> = [];
@@ -21,108 +21,89 @@ class Doubler {
 
 const modules = {
   "./m.ts": {
-    add: (a: number, b: number) => a + b,
     id: (value: unknown) => value,
     throwingCleanup,
     Doubler,
     notARunner: () => ({}),
     notDisposable: () => ({}),
+    open: (name: string) => ({
+      [Symbol.dispose]: () => log.push(`closed ${name}`),
+    }),
   },
 };
 
-/** Runs the first test in `source` inside the current vitest test. */
-const run = (source: string, context: TestContext) => {
+/** The first test in `source`, to drive through its phases. */
+const load = (source: string) => {
   const { fixtures, tests } = parseYamlTests(source, "x.test.yaml");
-  return runTest("x.test.yaml", tests[0], fixtures, modules, context);
+  return new YamlTest("x.test.yaml", tests[0], fixtures, modules);
 };
 
-describe("runTest", () => {
-  it("fails on a throwing cleanup and still runs the other cleanups", async (context) => {
-    log.length = 0;
-    const source = "tests: [{ name: t, runner: ./m.ts#throwingCleanup }]";
-
-    await expect(run(source, context)).rejects.toThrow("cleanup failed");
-    expect(log).toEqual(["first"]);
-  });
-
-  it("fails when a factory returns something not disposable", async (context) => {
-    const source = `
-call: ./m.ts#id
-fixtures:
-  plain: !factory { call: ./m.ts#notDisposable }
-tests: [{ name: t, args: [!fixture plain] }]
-`;
-
-    await expect(run(source, context)).rejects.toThrow(
-      "./m.ts#notDisposable returned neither a Disposable nor an AsyncDisposable",
-    );
-  });
-
-  it("constructs a class runner and spreads args into run", async (context) => {
-    const source = `
+describe("YamlTest", () => {
+  it("runs a class runner with the test's args", async (context) => {
+    const yamlTest = load(`
 runner: ./m.ts#Doubler
 tests: [{ name: t, args: [2], verify: [{ equal: 4 }] }]
-`;
+`);
 
-    await expect(run(source, context)).resolves.toBeUndefined();
+    await yamlTest.setup();
+    await expect(yamlTest.execute(context)).resolves.toBeUndefined();
+    await yamlTest.teardown();
   });
 
-  it("fails when a runner makes nothing with a run method", async (context) => {
-    const source = "tests: [{ name: t, runner: ./m.ts#notARunner }]";
+  it("fails to execute when a runner makes nothing with a run method", async (context) => {
+    const yamlTest = load("tests: [{ name: t, runner: ./m.ts#notARunner }]");
 
-    await expect(run(source, context)).rejects.toThrow(
+    await yamlTest.setup();
+    await expect(yamlTest.execute(context)).rejects.toThrow(
       "./m.ts#notARunner made nothing with a run method",
     );
   });
 
-  describe("with fails", () => {
-    it("passes when a verifier fails", async (context) => {
-      const source = `
-call: ./m.ts#add
-tests: [{ name: t, fails: true, args: [1, 2], verify: [{ equal: 4 }] }]
-`;
+  it("fails in setup, outside the run, on a fixture that won't evaluate", async () => {
+    const yamlTest = load(`
+call: ./m.ts#id
+tests: [{ name: t, fails: true, args: [!fixture typo] }]
+`);
 
-      await expect(run(source, context)).resolves.toBeUndefined();
-    });
+    await expect(yamlTest.setup()).rejects.toThrow("no fixture named typo");
+  });
 
-    it("passes when the run throws unexpectedly", async (context) => {
-      const source = `
-call: ./m.ts#add
-tests: [{ name: t, fails: true, args: [1, 2], verify: [{ throws: true }] }]
-`;
+  it("fails in setup when a factory returns something not disposable", async () => {
+    const yamlTest = load(`
+call: ./m.ts#id
+fixtures:
+  plain: !factory { call: ./m.ts#notDisposable }
+tests: [{ name: t, args: [!fixture plain] }]
+`);
 
-      await expect(run(source, context)).resolves.toBeUndefined();
-    });
+    await expect(yamlTest.setup()).rejects.toThrow(
+      "./m.ts#notDisposable returned neither a Disposable nor an AsyncDisposable",
+    );
+  });
 
-    it("fails when the test passes", async (context) => {
-      const source = `
-call: ./m.ts#add
-tests: [{ name: t, fails: true, args: [1, 2], verify: [{ equal: 3 }] }]
-`;
+  it("disposes what setup made before it failed", async () => {
+    log.length = 0;
+    const yamlTest = load(`
+call: ./m.ts#id
+fixtures:
+  a: !factory { call: ./m.ts#open, args: [a] }
+tests: [{ name: t, args: [!fixture a, !fixture typo] }]
+`);
 
-      await expect(run(source, context)).rejects.toThrow(
-        "expected this test to fail, but it passed",
-      );
-    });
+    await expect(yamlTest.setup()).rejects.toThrow("no fixture named typo");
+    await yamlTest.teardown();
+    expect(log).toEqual(["closed a"]);
+  });
 
-    it("fails when its inputs can't be evaluated", async (context) => {
-      const source = `
-call: ./m.ts#add
-tests: [{ name: t, fails: true, args: [!fixture typo, 1] }]
-`;
+  it("fails teardown on a throwing cleanup and still runs the others", async (context) => {
+    log.length = 0;
+    const yamlTest = load(
+      "tests: [{ name: t, runner: ./m.ts#throwingCleanup }]",
+    );
 
-      await expect(run(source, context)).rejects.toThrow(
-        "no fixture named typo",
-      );
-    });
-
-    it("fails when a cleanup throws", async (context) => {
-      const source = `
-tests:
-  - { name: t, fails: true, runner: ./m.ts#throwingCleanup, verify: [{ equal: 1 }] }
-`;
-
-      await expect(run(source, context)).rejects.toThrow("cleanup failed");
-    });
+    await yamlTest.setup();
+    await yamlTest.execute(context);
+    await expect(yamlTest.teardown()).rejects.toThrow("cleanup failed");
+    expect(log).toEqual(["first"]);
   });
 });

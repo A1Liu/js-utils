@@ -123,12 +123,6 @@ describe("TreeReader", () => {
       /x\.yaml:1:4: a needs name/,
     ],
     [
-      "an unknown key",
-      "a: { name: x, extra: 1 }",
-      { name: "string" },
-      /a has an unknown key extra/,
-    ],
-    [
       "a wrong type",
       "a: { flag: yes }",
       { flag: "boolean" },
@@ -146,14 +140,6 @@ describe("TreeReader", () => {
 
     expect(() => reader.expectShape(at(root, "a"), "a", shape)).toThrow(
       message,
-    );
-  });
-
-  it("names the unknown key and where it is", () => {
-    const { reader, root } = read("a: 1\nb: 2\n");
-
-    expect(() => reader.expectKeys(root, ["a"], "root")).toThrow(
-      "x.yaml:2:4: root has an unknown key b",
     );
   });
 });

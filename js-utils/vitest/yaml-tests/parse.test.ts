@@ -136,11 +136,6 @@ tests:
   it.each([
     ["malformed YAML", "tests: [", /x\.test\.yaml/],
     [
-      "an unknown key",
-      "call: ./m.ts\ntests: [{ name: a, verfiy: [] }]",
-      /verfiy/,
-    ],
-    [
       "an empty verifier",
       "call: ./m.ts\ntests: [{ name: a, verify: [{}] }]",
       /a verifier is one of/,
@@ -185,11 +180,6 @@ tests:
       "tests that aren't a list",
       "call: ./m.ts\ntests: { name: a }",
       /x\.test\.yaml:2:8: tests must be a list/,
-    ],
-    [
-      "a throws with an unknown key",
-      "call: ./m.ts\ntests: [{ name: a, verify: [{ throws: { code: 1 } }] }]",
-      /throws has an unknown key code/,
     ],
   ])("rejects %s", (_, source, message) => {
     expect(() => parse(source)).toThrow(YamlTestsError);

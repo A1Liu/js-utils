@@ -1,5 +1,11 @@
 import { isMap, isScalar, isSeq, type Node } from "yaml";
-import { FACTORY, FIXTURE, type Location, type TreeReader } from "./tree.js";
+import {
+  FACTORY,
+  FIXTURE,
+  FROM,
+  type Location,
+  type TreeReader,
+} from "./tree.js";
 
 /** `path#export`; the export defaults to `default`. */
 export interface ModuleRef {
@@ -40,7 +46,24 @@ export interface ExprFactory {
   location: Location;
 }
 
-export type Expr = ExprValue | ExprMap | ExprArray | ExprFixture | ExprFactory;
+/** `!from id.key`: an earlier step's output, then `path` into it. */
+export interface ExprFrom {
+  kind: "from";
+  id: string;
+  path: Array<string>;
+  location: Location;
+}
+
+export type Expr =
+  | ExprValue
+  | ExprMap
+  | ExprArray
+  | ExprFixture
+  | ExprFactory
+  | ExprFrom;
+
+/** Where an expression is: in `fixtures`, `defaults`, or a step after the steps with these ids. */
+export type Scope = "fixtures" | "defaults" | ReadonlySet<string>;
 
 /** What parsing shares: the document's reader and where module refs go. */
 export interface ParseContext {
@@ -57,17 +80,13 @@ export function parseFixtures(
   const fixtures = new Map<string, Expr>();
   for (const [name, definition] of ctx.reader.expectMap(node, "fixtures")
     .entries) {
-    fixtures.set(name, parseExpr(ctx, definition, true));
+    fixtures.set(name, parseExpr(ctx, definition, "fixtures"));
   }
   return fixtures;
 }
 
 /** An expression located where `node` is, even when it's an alias. */
-export function parseExpr(
-  ctx: ParseContext,
-  node: Node,
-  inFixtures = false,
-): Expr {
+export function parseExpr(ctx: ParseContext, node: Node, scope: Scope): Expr {
   const { reader } = ctx;
   const { node: target, location } = reader.unalias(node);
 
@@ -78,18 +97,19 @@ export function parseExpr(
     return { kind: "fixture", name: target.value, location };
   }
   if (target.tag === FACTORY) {
-    return parseFactory(ctx, target, location, inFixtures);
+    return parseFactory(ctx, target, location, scope === "fixtures");
   }
+  if (target.tag === FROM) return parseFrom(ctx, target, location, scope);
   if (isMap(target)) {
     const entries = new Map<string, Expr>();
     for (const [key, value] of reader.entriesOf(target)) {
-      entries.set(key, parseExpr(ctx, value, inFixtures));
+      entries.set(key, parseExpr(ctx, value, scope));
     }
     return { kind: "map", entries, location };
   }
   if (isSeq(target)) {
     const items = target.items.map((item) =>
-      parseExpr(ctx, reader.child(item, target), inFixtures),
+      parseExpr(ctx, reader.child(item, target), scope),
     );
     return { kind: "array", items, location };
   }
@@ -126,8 +146,28 @@ function parseFactory(
     kind: "factory",
     func,
     args: args
-      ? parseExpr(ctx, args, true)
+      ? parseExpr(ctx, args, "fixtures")
       : { kind: "array", items: [], location },
     location,
   };
+}
+
+function parseFrom(
+  ctx: ParseContext,
+  node: Node,
+  location: Location,
+  scope: Scope,
+): ExprFrom {
+  const { reader } = ctx;
+  if (!isScalar(node) || typeof node.value !== "string" || !node.value) {
+    return reader.fail(location, `${FROM} takes a step id`);
+  }
+  if (typeof scope === "string") {
+    return reader.fail(location, `${FROM} only works in a test's steps`);
+  }
+  const [id, ...path] = node.value.split(".");
+  if (!scope.has(id)) {
+    return reader.fail(location, `no earlier step has id ${id}`);
+  }
+  return { kind: "from", id, path, location };
 }

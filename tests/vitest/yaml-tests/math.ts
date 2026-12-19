@@ -7,6 +7,17 @@ export async function divide(a: number, b: number): Promise<number> {
   return a / b;
 }
 
+export function divmod(
+  a: number,
+  b: number,
+): { quotient: number; remainder: number } {
+  return { quotient: Math.floor(a / b), remainder: a % b };
+}
+
+export function identity<T>(value: T): T {
+  return value;
+}
+
 export function readEnv(key: string): string | null {
   return process.env[key] ?? null;
 }

@@ -1,38 +1,37 @@
-import type {
-  Runner,
-  Verifier,
-  VerifyContext,
-} from "@a1liu/js-utils/vitest/yaml-tests";
+import type { Step } from "@a1liu/js-utils/vitest/yaml-tests";
 
-interface Params {
-  deposits: Array<number>;
+interface Ledger {
+  rows: Array<{ amount: number }>;
 }
 
-/** Stands in for a harness that writes to a database its verifiers read. */
-export const runLedger: Runner<Params> = async ({ deposits }, context) => {
-  const rows: Array<{ amount: number }> = [];
-  context.state.rows = rows;
-  context.onCleanup(() => {
-    rows.length = 0;
-  });
+export function openLedger(): Ledger {
+  return { rows: [] };
+}
 
+/** Stands in for a harness that writes to a database its checks read. */
+export function deposit(
+  ledger: Ledger,
+  deposits: Array<number>,
+): { balance: number } {
   for (const amount of deposits) {
     if (amount <= 0) throw new Error(`bad deposit: ${amount}`);
-    rows.push({ amount });
+    ledger.rows.push({ amount });
   }
-  return { balance: rows.reduce((sum, row) => sum + row.amount, 0) };
-};
-
-export const ledgerRows: Verifier<Array<{ amount: number }>> = (
-  expected,
-  { state, test },
-) => {
-  test.expect(state.rows).toEqual(expected);
-};
-
-export default function count(
-  expected: number,
-  { state, test }: VerifyContext,
-): void {
-  test.expect((state.rows as Array<unknown>).length).toBe(expected);
+  return { balance: ledger.rows.reduce((sum, row) => sum + row.amount, 0) };
 }
+
+export const ledgerRows: Step<{
+  ledger: Ledger;
+  rows: Array<{ amount: number }>;
+}> = {
+  run: ({ expect }, { ledger, rows }) => {
+    expect(ledger.rows).toEqual(rows);
+  },
+};
+
+const count: Step<{ ledger: Ledger; count: number }> = {
+  run: ({ expect }, { ledger, count }) => {
+    expect(ledger.rows.length).toBe(count);
+  },
+};
+export default count;

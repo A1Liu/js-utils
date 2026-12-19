@@ -1,25 +1,30 @@
-runner: ./ledger.ts#runLedger
 tests:
   - name: records deposits
-    params:
-      deposits: &deposits [5, 10]
-    verify:
-      - match: { balance: 15 }
-      - verifier: ./ledger.ts#ledgerRows
-        expected: [{ amount: 5 }, { amount: 10 }]
-      - verifier: ./ledger.ts
-        expected: 2
+    steps:
+      - id: ledger
+        call: ./ledger.ts#openLedger
+      - call: ./ledger.ts#deposit
+        args: [!from ledger, &deposits [5, 10]]
+        expect: { match: { balance: 15 } }
+      - call: ./ledger.ts#ledgerRows
+        params: { ledger: !from ledger, rows: [{ amount: 5 }, { amount: 10 }] }
+      - call: ./ledger.ts
+        params: { ledger: !from ledger, count: 2 }
 
-  - name: verifiers still see state after an expected throw
-    params:
-      deposits: [3, -1]
-    verify:
-      - throws: "bad deposit: -1"
-      - verifier: ./ledger.ts#ledgerRows
-        expected: [{ amount: 3 }]
+  - name: later steps still see state after an expected throw
+    steps:
+      - id: ledger
+        call: ./ledger.ts#openLedger
+      - call: ./ledger.ts#deposit
+        args: [!from ledger, [3, -1]]
+        expect: { throws: "bad deposit: -1" }
+      - call: ./ledger.ts#ledgerRows
+        params: { ledger: !from ledger, rows: [{ amount: 3 }] }
 
   - name: anchors and merge keys work
-    params:
-      <<: { deposits: *deposits }
-    verify:
-      - equal: { balance: 15 }
+    steps:
+      - id: ledger
+        call: ./ledger.ts#openLedger
+      - <<: { call: ./ledger.ts#deposit }
+        args: [!from ledger, *deposits]
+        expect: { equal: { balance: 15 } }

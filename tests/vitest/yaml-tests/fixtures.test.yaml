@@ -1,25 +1,27 @@
-runner: ./ledger.ts#runLedger
 fixtures:
   deposits: [5, 10]
   rows:
     - { amount: 5 }
     - { amount: 10 }
 tests:
-  - name: passes fixtures to runners and verifiers
-    params: { deposits: !fixture deposits }
-    verify:
-      - match: { balance: 15 }
-      - verifier: ./ledger.ts#ledgerRows
-        expected: !fixture rows
+  - name: passes fixtures to steps
+    steps:
+      - id: ledger
+        call: ./ledger.ts#openLedger
+      - call: ./ledger.ts#deposit
+        args: [!from ledger, !fixture deposits]
+        expect: { match: { balance: 15 } }
+      - call: ./ledger.ts#ledgerRows
+        params: { ledger: !from ledger, rows: !fixture rows }
 
-  - name: a run that mutates its fixture
-    call: ./math.ts#append
-    args: [!fixture deposits, 0]
-    verify:
-      - equal: [5, 10, 0]
+  - name: a step that mutates its fixture
+    steps:
+      - call: ./math.ts#append
+        args: [!fixture deposits, 0]
+        expect: { equal: [5, 10, 0] }
 
   - name: leaves the next test's copy alone
-    call: ./math.ts#append
-    args: [!fixture deposits, 0]
-    verify:
-      - equal: [5, 10, 0]
+    steps:
+      - call: ./math.ts#append
+        args: [!fixture deposits, 0]
+        expect: { equal: [5, 10, 0] }

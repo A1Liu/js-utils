@@ -14,11 +14,12 @@
 //     db: !factory               # called once per test, disposed after it
 //       call: ./db.ts#open       # returns a Disposable, AsyncDisposable or null
 //       args: [test]
+//   defaults:                    # merged into each step's call and params
+//     call: ./math.ts#add
 //   tests:
 //     - name: adds
 //       steps:
 //         - id: sum              # a function export gets `args` spread
-//           call: ./math.ts#add
 //           args: [1, !fixture big]
 //           expect: { equal: 1000001 }   # also `match:` and `throws:`
 //         - call: ./rows.ts#rows # a `Step` export gets `run(context, params)`

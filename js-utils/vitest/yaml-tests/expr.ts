@@ -62,8 +62,8 @@ export type Expr =
   | ExprFactory
   | ExprFrom;
 
-/** Where an expression is: in `fixtures`, or in a step after the steps with these ids. */
-export type Scope = "fixtures" | ReadonlySet<string>;
+/** Where an expression is: in `fixtures`, `defaults`, or a step after the steps with these ids. */
+export type Scope = "fixtures" | "defaults" | ReadonlySet<string>;
 
 /** What parsing shares: the document's reader and where module refs go. */
 export interface ParseContext {
@@ -162,7 +162,7 @@ function parseFrom(
   if (!isScalar(node) || typeof node.value !== "string" || !node.value) {
     return reader.fail(location, `${FROM} takes a step id`);
   }
-  if (scope === "fixtures") {
+  if (typeof scope === "string") {
     return reader.fail(location, `${FROM} only works in a test's steps`);
   }
   const [id, ...path] = node.value.split(".");

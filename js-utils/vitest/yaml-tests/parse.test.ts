@@ -46,6 +46,30 @@ tests:
     expect(tests[0].env).toEqual({ A: "a", B: null });
   });
 
+  it("keeps defaults apart from steps, for the runtime to merge", () => {
+    const { defaults, tests } = parse(`
+defaults:
+  call: ./m.ts#f
+  params: { a: 1 }
+tests:
+  - name: t
+    steps:
+      - params: { b: 2 }
+      - call: ./m.ts#g
+        args: [1]
+`);
+    const [first, second] = tests[0].steps;
+
+    expect(defaults).toMatchObject({
+      call: { module: "./m.ts", export: "f" },
+      params: { kind: "map" },
+    });
+    expect(first.call).toBeUndefined();
+    expect([...(first.params as ExprMap).entries.keys()]).toEqual(["b"]);
+    expect(second.call).toEqual({ module: "./m.ts", export: "g" });
+    expect([...(second.params as ExprMap).entries.keys()]).toEqual(["args"]);
+  });
+
   it("parses expectations", () => {
     const { tests } = parse(`
 tests:
@@ -122,14 +146,19 @@ tests:
     ["a test without steps", "tests: [{ name: a }]", /a test needs steps/],
     ["empty steps", "tests: [{ name: a, steps: [] }]", /steps must not be/],
     [
-      "a step without a call",
-      "tests: [{ name: a, steps: [{ args: [] }] }]",
-      /a step needs call/,
-    ],
-    [
       "a step with args and params",
       "tests: [{ name: a, steps: [{ call: ./m.ts, args: [], params: {} }] }]",
       /a step sets both args and params/,
+    ],
+    [
+      "defaults with args and params",
+      `defaults: { args: [], params: {} }\ntests: [{ name: a, steps: [${step}] }]`,
+      /defaults sets both args and params/,
+    ],
+    [
+      "a step output in defaults",
+      `defaults: { params: { a: !from s } }\ntests: [{ name: a, steps: [${step}] }]`,
+      /!from only works in a test's steps/,
     ],
     [
       "an empty expect",

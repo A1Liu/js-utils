@@ -51,8 +51,8 @@ const skippable = () =>
 
 /** Runs the first test in `source`. */
 const run = (source: string, context: TestContext = skippable()) => {
-  const { fixtures, tests } = parseYamlTests(source, "x.test.yaml");
-  return runTest("x.test.yaml", tests[0], fixtures, modules, context);
+  const parsed = parseYamlTests(source, "x.test.yaml");
+  return runTest("x.test.yaml", parsed.tests[0], parsed, modules, context);
 };
 
 describe("runTest", () => {
@@ -79,6 +79,48 @@ tests:
       [context, { a: 1 }],
       [context, { args: [1, 2] }],
     ]);
+  });
+
+  it("merges defaults into each step, at every level", async () => {
+    await run(`
+defaults:
+  call: ./m.ts#capture
+  params: { a: { b: 1, c: 2 }, list: [1], keep: 3 }
+tests:
+  - name: t
+    steps:
+      - params: { a: { c: 3 }, list: [2] }
+      - call: ./m.ts#capture
+`);
+
+    expect(seen.map(([, params]) => params)).toEqual([
+      { a: { b: 1, c: 3 }, list: [2], keep: 3 },
+      { a: { b: 1, c: 2 }, list: [1], keep: 3 },
+    ]);
+  });
+
+  it("replaces a default that isn't a plain object", async () => {
+    await run(`
+fixtures:
+  a: !factory { call: ./m.ts#open, args: [a] }
+  b: !factory { call: ./m.ts#open, args: [b] }
+defaults:
+  params: { db: !fixture a }
+tests:
+  - name: t
+    steps: [{ call: ./m.ts#capture, params: { db: !fixture b } }]
+`);
+
+    expect(seen[0][1]).toEqual({ db: expect.objectContaining({ name: "b" }) });
+  });
+
+  it("takes args from defaults for a function", async () => {
+    const source = `
+defaults: { call: ./m.ts#add, args: [1, 2] }
+tests: [{ name: t, steps: [{ expect: { equal: 3 } }] }]
+`;
+
+    await expect(run(source)).resolves.toBeUndefined();
   });
 
   it("passes on a factory that makes null", async () => {
@@ -214,6 +256,11 @@ tests:
       "an export that can't run",
       "{ call: ./m.ts#notAStep }",
       "./m.ts#notAStep is neither a function nor an object with a run method",
+    ],
+    [
+      "no call and no default",
+      "{ args: [] }",
+      "this step has no call, and there's no default",
     ],
   ])("fails on %s, even when expected to fail", async (_, step, message) => {
     const source = `tests: [{ name: t, fails: true, steps: [${step}] }]`;

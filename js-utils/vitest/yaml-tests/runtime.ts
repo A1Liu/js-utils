@@ -8,6 +8,8 @@ import {
   type ExpectedThrow,
   type Location,
   type ModuleRef,
+  type ParsedFile,
+  type ParsedInput,
   type ParsedStep,
   type ParsedTest,
 } from "./parse.js";
@@ -22,14 +24,14 @@ type DisposeLater = (value: unknown) => boolean;
 type Checks = Array<["equal" | "match", unknown]>;
 
 export function defineYamlTests(file: string, modules: Modules): void {
-  const { fixtures, tests } = parseYamlTests(readFileSync(file, "utf8"), file);
-  for (const spec of tests) {
+  const parsed = parseYamlTests(readFileSync(file, "utf8"), file);
+  for (const spec of parsed.tests) {
     const register =
       spec.mode === "skip" || spec.mode === "only"
         ? test.sequential[spec.mode]
         : test.sequential;
     register(spec.name, (context) =>
-      runTest(file, spec, fixtures, modules, context),
+      runTest(file, spec, parsed, modules, context),
     );
   }
 }
@@ -38,7 +40,7 @@ export function defineYamlTests(file: string, modules: Modules): void {
 export async function runTest(
   file: string,
   spec: ParsedTest,
-  fixtures: ReadonlyMap<string, Expr>,
+  { fixtures, defaults }: Pick<ParsedFile, "fixtures" | "defaults">,
   modules: Modules,
   test: TestContext,
 ): Promise<void> {
@@ -55,7 +57,7 @@ export async function runTest(
   try {
     let failed = false;
     for (const step of spec.steps) {
-      const invoke = await prepare(step, env, modules, test);
+      const invoke = await prepare(step, defaults, env, modules, test);
       const checks: Checks = [];
       for (const kind of ["equal", "match"] as const) {
         const expr = step.expect?.[kind];
@@ -101,18 +103,23 @@ export async function runTest(
 }
 
 /**
- * The step's call: a function gets `args` spread, and a `Step` gets the
- * context and every param.
+ * The step's call, with its params merged into the file's defaults: a
+ * function gets `args` spread, and a `Step` gets the context and every param.
  */
 async function prepare(
   step: ParsedStep,
+  defaults: ParsedInput,
   env: Env,
   modules: Modules,
   test: TestContext,
 ): Promise<() => unknown> {
-  const params = step.params ? await evaluate(step.params, env) : {};
+  const params = merge(
+    defaults.params ? await evaluate(defaults.params, env) : {},
+    step.params ? await evaluate(step.params, env) : {},
+  );
   return at(env.file, step.id ?? "step", step.location, async () => {
-    const ref = step.call;
+    const ref = step.call ?? defaults.call;
+    if (!ref) throw new Error("this step has no call, and there's no default");
     if (!isPlainObject(params)) throw new TypeError("params must be a map");
 
     const target = modules[ref.module]?.[ref.export];
@@ -132,6 +139,22 @@ async function prepare(
       `${name} is neither a function nor an object with a run method`,
     );
   });
+}
+
+/** `over` on top of `base`, combining plain objects at every level. */
+function merge(base: unknown, over: unknown): unknown {
+  if (!isPlainObject(base) || !isPlainObject(over)) return over;
+  const keys = new Set([...Object.keys(base), ...Object.keys(over)]);
+  return Object.fromEntries(
+    [...keys].map((key) => [
+      key,
+      !Object.hasOwn(over, key)
+        ? base[key]
+        : Object.hasOwn(base, key)
+          ? merge(base[key], over[key])
+          : over[key],
+    ]),
+  );
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {

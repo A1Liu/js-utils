@@ -35,3 +35,16 @@ tests:
       - call: ./factories.ts#takeEvents
         expect:
           equal: [open main, close main, open async, close async]
+
+  - name: disposes what a step returns, last first
+    steps:
+      - call: ./factories.ts#openDb
+        args: [step]
+      - call: ./factories.ts#insert
+        args: [!fixture db, 1]
+
+  - name: has disposed the step's output
+    steps:
+      - call: ./factories.ts#takeEvents
+        expect:
+          equal: [open step, open main, close main, close step]

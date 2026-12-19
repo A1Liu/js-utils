@@ -23,8 +23,9 @@
 //         - call: ./rows.ts#rows # a `Step` export gets `run(context, params)`
 //           params: { db: !fixture db, rows: [1000001] }
 //
-// `args: x` is `params: { args: x }`. Paths are relative to the YAML file.
-// See `parse.ts` for the full shape and `types.ts` for `Step`.
+// `args: x` is `params: { args: x }`. A step's Disposable output is disposed
+// after the test, with the factories', last first. Paths are relative to the
+// YAML file. See `parse.ts` for the full shape and `types.ts` for `Step`.
 
 import { extname } from "node:path";
 import { fileURLToPath } from "node:url";

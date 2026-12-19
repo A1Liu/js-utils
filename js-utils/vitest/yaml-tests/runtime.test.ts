@@ -93,6 +93,34 @@ tests:
     await expect(run(source)).resolves.toBeUndefined();
   });
 
+  it("disposes step outputs with the factories', last first, once each", async () => {
+    await run(`
+fixtures:
+  db: !factory { call: ./m.ts#open, args: [db] }
+tests:
+  - name: t
+    steps:
+      - { call: ./m.ts#open, args: [first] }
+      - { call: ./m.ts#id, args: [!fixture db] }
+      - { call: ./m.ts#open, args: [last] }
+`);
+
+    expect(log).toEqual(["dispose last", "dispose db", "dispose first"]);
+  });
+
+  it("disposes step outputs when a later step fails", async () => {
+    const source = `
+tests:
+  - name: t
+    steps:
+      - { call: ./m.ts#open, args: [first] }
+      - { call: ./m.ts#fail }
+`;
+
+    await expect(run(source)).rejects.toThrow("failed");
+    expect(log).toEqual(["dispose first"]);
+  });
+
   it("stops at the first failing step", async () => {
     const source = `
 tests:

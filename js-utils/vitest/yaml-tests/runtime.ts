@@ -16,6 +16,9 @@ import type { Step } from "./types.js";
 
 type Modules = Record<string, Record<string, unknown>>;
 
+/** Queues `value`'s disposal, once, and returns whether it's disposable. */
+type DisposeLater = (value: unknown) => boolean;
+
 type Checks = Array<["equal" | "match", unknown]>;
 
 export function defineYamlTests(file: string, modules: Modules): void {
@@ -40,8 +43,13 @@ export async function runTest(
   test: TestContext,
 ): Promise<void> {
   const restoreEnv = applyEnv(spec.env);
-  const cleanups: Array<() => unknown> = [];
-  const env = environment(file, fixtures, modules, cleanups);
+  const disposals = new Map<unknown, () => unknown>();
+  const disposeLater: DisposeLater = (value) => {
+    const dispose = disposerOf(value);
+    if (dispose && !disposals.has(value)) disposals.set(value, dispose);
+    return dispose !== undefined;
+  };
+  const env = environment(file, fixtures, modules, disposeLater);
 
   const errors: Array<unknown> = [];
   try {
@@ -57,13 +65,15 @@ export async function runTest(
       // `fails` is checked here rather than with vitest's `test.fails`, which
       // would also count a typo'd fixture or a failed cleanup as the expected
       // failure.
+      let output: unknown;
       try {
-        await runStep(file, step, invoke, checks, test);
+        output = await runStep(file, step, invoke, checks, test);
       } catch (error) {
         if (spec.mode !== "fails" || isSkip(error)) throw error;
         failed = true;
         break;
       }
+      disposeLater(output);
     }
     if (spec.mode === "fails" && !failed) {
       await at(file, "fails", spec.location, async () => {
@@ -74,9 +84,9 @@ export async function runTest(
     errors.push(error);
   }
 
-  for (const cleanup of cleanups.reverse()) {
+  for (const dispose of [...disposals.values()].reverse()) {
     try {
-      await cleanup();
+      await dispose();
     } catch (error) {
       errors.push(error);
     }
@@ -129,13 +139,14 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return proto === Object.prototype || proto === null;
 }
 
+/** The step's output: what the call returned, or what it threw if expected. */
 async function runStep(
   file: string,
   step: ParsedStep,
   invoke: () => unknown,
   checks: Checks,
   test: TestContext,
-): Promise<void> {
+): Promise<unknown> {
   const throws = step.expect?.throws;
   const outcome = await at(file, "step", step.location, async () => {
     try {
@@ -145,17 +156,18 @@ async function runStep(
       return { ok: false, value: error };
     }
   });
-  if (!step.expect) return;
+  if (!step.expect) return outcome.value;
 
-  await at(file, "expect", step.expect.location, async () => {
+  return at(file, "expect", step.expect.location, async () => {
     if (throws !== undefined) {
       checkThrow(outcome, throws, test);
-      return;
+      return outcome.value;
     }
     for (const [kind, expected] of checks) {
       if (kind === "equal") test.expect(outcome.value).toEqual(expected);
       else test.expect(outcome.value).toMatchObject(expected as object);
     }
+    return outcome.value;
   });
 }
 
@@ -252,7 +264,7 @@ function environment(
   file: string,
   fixtures: ReadonlyMap<string, Expr>,
   modules: Modules,
-  cleanups: Array<() => unknown>,
+  disposeLater: DisposeLater,
 ): Env {
   const instances = new Map<ExprFactory, Promise<unknown>>();
 
@@ -261,14 +273,12 @@ function environment(
     return at(file, "factory", expr.location, async () => {
       const instance = await lookup(modules, expr.func)(...args);
       if (instance === null || instance === undefined) return instance;
-      const dispose = disposerOf(instance);
-      if (!dispose) {
+      if (!disposeLater(instance)) {
         const { module, export: name } = expr.func;
         throw new TypeError(
           `${module}#${name} returned neither a Disposable nor an AsyncDisposable`,
         );
       }
-      cleanups.push(dispose);
       return instance;
     });
   };

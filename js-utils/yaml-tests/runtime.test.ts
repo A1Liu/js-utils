@@ -200,10 +200,10 @@ tests:
     const context = skippable();
     const source = `
 fixtures:
-  db: !factory { call: ./m.ts#open, args: [db] }
+  db: !call { call: ./m.ts#open, args: [db] }
 tests:
   - name: t
-    steps: [{ call: ./m.ts#id, args: [!fixture db] }, ${step}]
+    steps: [{ call: ./m.ts#id, args: [!from db] }, ${step}]
 `;
 
     await expect(run(source, context)).rejects.toBe(skipped);
@@ -214,11 +214,11 @@ tests:
   it("fails on a throwing cleanup and still runs the other cleanups", async () => {
     const source = `
 fixtures:
-  good: !factory { call: ./m.ts#open, args: [good] }
-  bad: !factory { call: ./m.ts#open, args: [bad] }
+  good: !call { call: ./m.ts#open, args: [good] }
+  bad: !call { call: ./m.ts#open, args: [bad] }
 tests:
   - name: t
-    steps: [{ call: ./m.ts#id, args: [[!fixture good, !fixture bad]] }]
+    steps: [{ call: ./m.ts#id, args: [[!from good, !from bad]] }]
 `;
 
     await expect(run(source)).rejects.toThrow("cleanup failed");
@@ -246,11 +246,6 @@ tests:
       "args: []",
       "this step has no call, and there's no default",
     ],
-    [
-      "args that can't be evaluated",
-      "call: ./m.ts#add, args: [!fixture typo, 1]",
-      "no fixture named typo",
-    ],
   ])("fails on %s, even in a todo step", async (_, step, message) => {
     const source = `
 tests:
@@ -259,18 +254,6 @@ tests:
 `;
 
     await expect(run(source)).rejects.toThrow(message);
-  });
-
-  it("fails when a factory returns something not disposable", async () => {
-    const source = `
-fixtures:
-  plain: !factory { call: ./m.ts#notDisposable }
-tests: [{ name: t, steps: [{ call: ./m.ts#id, args: [!fixture plain] }] }]
-`;
-
-    await expect(run(source)).rejects.toThrow(
-      "./m.ts#notDisposable returned neither a Disposable nor an AsyncDisposable",
-    );
   });
 
   it("passes a step that returns, and fails one that throws", async () => {
@@ -286,11 +269,11 @@ tests:
     await expect(run(source("call: ./m.ts#fail"))).rejects.toThrow("failed");
   });
 
-  describe("with lazy steps", () => {
+  describe("with fixtures that call steps", () => {
     it("runs one once, when a step first uses it", async () => {
       await run(`
-lazy:
-  logged: { call: ./m.ts#record, args: [lazy] }
+fixtures:
+  logged: !call { call: ./m.ts#record, args: [fixture] }
 tests:
   - name: t
     steps:
@@ -299,24 +282,24 @@ tests:
       - { call: ./m.ts#id, args: [!from logged], expect: { equal: 2 } }
 `);
 
-      expect(log).toEqual(["first", "lazy"]);
+      expect(log).toEqual(["first", "fixture"]);
     });
 
-    it("runs none that no step needs", async () => {
+    it("runs none that no step uses", async () => {
       await run(`
-lazy:
-  logged: { call: ./m.ts#record, args: [lazy] }
+fixtures:
+  logged: !call { call: ./m.ts#record, args: [fixture] }
 tests: [{ name: t, steps: [{ call: ./m.ts#record, args: [first] }] }]
 `);
 
       expect(log).toEqual(["first"]);
     });
 
-    it("gives one the outputs of those above it", async () => {
+    it("gives one the fixtures above it", async () => {
       const source = `
-lazy:
-  a: { call: ./m.ts#id, args: [{ x: 1 }] }
-  b: { call: ./m.ts#id, args: [!from a.x] }
+fixtures:
+  a: { x: 1 }
+  b: !call { call: ./m.ts#id, args: [!from a.x] }
 tests:
   - name: t
     steps: [{ call: ./m.ts#id, args: [!from b], expect: { equal: 1 } }]
@@ -325,18 +308,29 @@ tests:
       await expect(run(source)).resolves.toBeUndefined();
     });
 
-    it("gives one its call's defaults", async () => {
+    it("gives one its call's defaults, but not the file's", async () => {
       const source = `
-lazy:
-  captured: { call: ./m.ts#capture }
+fixtures:
+  captured: !call { call: ./m.ts#capture }
 defaults:
-  calls: { ./m.ts#capture: { params: { db: 1 } } }
+  params: { file: 1 }
+  calls: { ./m.ts#capture: { params: { call: 1 } } }
 tests:
   - name: t
     steps:
-      - call: ./m.ts#id
-        args: [!from captured]
-        expect: { equal: { db: 1 } }
+      - call: ./m.ts#capture
+        params: { got: !from captured }
+        expect: { equal: { file: 1, call: 1, got: { call: 1 } } }
+`;
+
+      await expect(run(source)).resolves.toBeUndefined();
+    });
+
+    it("passes on what one returns, disposable or not", async () => {
+      const source = `
+fixtures:
+  plain: !call { call: ./m.ts#notDisposable }
+tests: [{ name: t, steps: [{ call: ./m.ts#id, args: [!from plain], expect: { equal: {} } }] }]
 `;
 
       await expect(run(source)).resolves.toBeUndefined();
@@ -344,8 +338,8 @@ tests:
 
     it("disposes its output with the test's, last first", async () => {
       await run(`
-lazy:
-  opened: { call: ./m.ts#open, args: [lazy] }
+fixtures:
+  opened: !call { call: ./m.ts#open, args: [fixture] }
 tests:
   - name: t
     steps:
@@ -353,13 +347,13 @@ tests:
       - { call: ./m.ts#id, args: [!from opened] }
 `);
 
-      expect(log).toEqual(["dispose lazy", "dispose step"]);
+      expect(log).toEqual(["dispose fixture", "dispose step"]);
     });
 
-    it("fails the test at the lazy step that throws", async () => {
+    it("fails the test at the call that throws", async () => {
       const source = `
-lazy:
-  bad: { call: ./m.ts#fail }
+fixtures:
+  bad: !call { call: ./m.ts#fail }
 tests:
   - name: t
     steps: [{ call: ./m.ts#id, args: [!from bad] }]
@@ -367,7 +361,7 @@ tests:
       const error = await run(source).catch((error: Error) => error);
 
       expect((error as Error).message).toBe("failed");
-      expect((error as Error).stack).toContain("at bad (x.test.yaml:3:8)");
+      expect((error as Error).stack).toContain("at call (x.test.yaml:3:14)");
     });
   });
 
@@ -524,12 +518,12 @@ tests:
     it("fails when a cleanup throws", async () => {
       const source = `
 fixtures:
-  bad: !factory { call: ./m.ts#open, args: [bad] }
+  bad: !call { call: ./m.ts#open, args: [bad] }
 tests:
   - name: t
     steps:
       - call: ./m.ts#id
-        args: [!fixture bad]
+        args: [!from bad]
         expect: { todo: true, equal: 1 }
 `;
 

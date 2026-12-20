@@ -1,16 +1,16 @@
 // Usage:
 //
 //   fixtures:
-//     db: !factory
+//     db: !call
 //       call: "@a1liu/js-utils/yaml-tests/postgres#connect"
 //       args: [{ setup: "CREATE TABLE items (id int, name text)" }]
 //   tests:
 //     - name: inserts
 //       steps:
 //         - call: "@a1liu/js-utils/yaml-tests/postgres#seed"
-//           params: { db: !fixture db, tables: { items: [{ id: 1, name: a }] } }
+//           params: { db: !from db, tables: { items: [{ id: 1, name: a }] } }
 //         - call: "@a1liu/js-utils/yaml-tests/postgres#rows"
-//           params: { db: !fixture db, table: items, rows: [{ id: 1 }] }
+//           params: { db: !from db, table: items, rows: [{ id: 1 }] }
 
 import stringify from "fast-json-stable-stringify";
 import pg from "pg";
@@ -53,7 +53,7 @@ export interface ConnectOptions {
   setup?: string;
 }
 
-/* A `!factory` for a connection in a fresh schema */
+/* A `!call` for a connection in a fresh schema */
 export async function connect(
   options: ConnectOptions = {},
 ): Promise<PostgresConnection | null> {

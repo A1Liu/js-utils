@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { inspect } from "node:util";
 import { test, type TestContext } from "vitest";
-import type { Expr, ExprFactory } from "./expr.js";
+import type { Expr, ExprCall } from "./expr.js";
 import {
   parseYamlTests,
   type ExpectedThrow,
@@ -36,17 +36,13 @@ export function defineYamlTests(file: string, modules: Modules): void {
 }
 
 /**
- * Runs one parsed test, throwing what fails it. A lazy step runs the first
- * time a step uses its output.
+ * Runs one parsed test, throwing what fails it. A fixture is evaluated the
+ * first time the test uses it.
  */
 export async function runTest(
   file: string,
   spec: ParsedTest,
-  {
-    fixtures,
-    lazy,
-    defaults,
-  }: Pick<ParsedFile, "fixtures" | "lazy" | "defaults">,
+  { fixtures, defaults }: Pick<ParsedFile, "fixtures" | "defaults">,
   modules: Modules,
   test: TestContext,
 ): Promise<void> {
@@ -57,8 +53,11 @@ export async function runTest(
     if (dispose && !disposals.has(value)) disposals.set(value, dispose);
     return dispose !== undefined;
   };
-  const execute = async (step: ParsedStep): Promise<unknown> => {
-    const invoke = await prepare(step, defaults, env, modules, test);
+  const execute = async (
+    step: ParsedStep,
+    stepDefaults = defaults,
+  ): Promise<unknown> => {
+    const invoke = await prepare(step, stepDefaults, env, modules, test);
     const checks: Checks = [];
     for (const kind of ["equal", "match"] as const) {
       const expr = step.expect?.[kind];
@@ -66,15 +65,16 @@ export async function runTest(
     }
     return runStep(file, step, invoke, checks, test, disposeLater);
   };
-  const lazyOutputs = new Map<string, Promise<unknown>>();
-  const env = environment(file, fixtures, modules, disposeLater, (id) => {
-    let output = lazyOutputs.get(id);
-    if (!output) {
-      output = execute(lazy.get(id)!);
-      lazyOutputs.set(id, output);
-    }
-    return output;
-  });
+  // A fixture's `!call` gets its call's defaults, but not the file's, so
+  // `defaults: { params: { db: !from db } }` can't hand `db` to itself.
+  const callDefaults: ParsedDefaults = {
+    calls: defaults.calls,
+    uses: [],
+    location: defaults.location,
+  };
+  const env = environment(file, fixtures, ({ step }) =>
+    execute({ ...step, id: "call" }, callDefaults),
+  );
 
   const errors: Array<unknown> = [];
   try {
@@ -288,60 +288,42 @@ function checkThrow(
 
 export interface Env {
   file: string;
-  fixtures: ReadonlyMap<string, Expr>;
-  /** The instance of a factory, created the first time it's needed. */
-  factory(expr: ExprFactory): Promise<unknown>;
   /** Each earlier step's output, by id. */
   outputs: Map<string, unknown>;
-  /** A lazy step's output, from running it the first time it's needed. */
-  lazy(id: string): Promise<unknown>;
+  /** A fixture's value, evaluated the first time it's needed. */
+  fixture(name: string): Promise<unknown>;
+  /** What a `!call` returns. */
+  call(expr: ExprCall): Promise<unknown>;
 }
 
 /**
- * `expr` as plain data. A fixture is evaluated only where it's referenced, and
- * afresh each time, so every reference gets its own copy.
+ * `expr` as plain data. A fixture is evaluated the first time it's referenced,
+ * and every later reference in the test gets the same value.
  */
-export async function evaluate(
-  expr: Expr,
-  env: Env,
-  inFixture = false,
-): Promise<unknown> {
+export async function evaluate(expr: Expr, env: Env): Promise<unknown> {
   switch (expr.kind) {
     case "value":
       return expr.value;
     case "map": {
       const entries = [];
       for (const [key, value] of expr.entries) {
-        entries.push([key, await evaluate(value, env, inFixture)]);
+        entries.push([key, await evaluate(value, env)]);
       }
       return Object.fromEntries(entries);
     }
     case "array": {
       const items = [];
       for (const item of expr.items) {
-        items.push(await evaluate(item, env, inFixture));
+        items.push(await evaluate(item, env));
       }
       return items;
     }
-    case "fixture": {
-      const fixture = env.fixtures.get(expr.name);
-      if (inFixture || !fixture) {
-        return at(env.file, "fixture", expr.location, async () => {
-          throw new Error(
-            inFixture
-              ? "a fixture can't use other fixtures"
-              : `no fixture named ${expr.name}`,
-          );
-        });
-      }
-      return evaluate(fixture, env, true);
-    }
-    case "factory":
-      return env.factory(expr);
+    case "call":
+      return env.call(expr);
     case "from": {
       let value = env.outputs.has(expr.id)
         ? env.outputs.get(expr.id)
-        : await env.lazy(expr.id);
+        : await env.fixture(expr.id);
       if (value instanceof NoOutput) {
         const message = `${expr.id} has no output: ${value.reason}, and its expect is todo`;
         return at(env.file, "from", expr.location, async () => {
@@ -362,60 +344,25 @@ export async function evaluate(
   }
 }
 
-async function evaluateList(
-  expr: Expr,
-  env: Env,
-  what: string,
-  inFixture = false,
-): Promise<Array<unknown>> {
-  const value = await evaluate(expr, env, inFixture);
-  if (Array.isArray(value)) return value;
-  return at(env.file, what, expr.location, async () => {
-    throw new TypeError(`${what} must be a list`);
-  });
-}
-
-/**
- * Calls each factory once for this test, however many times it's referenced,
- * and disposes its instance with the test's cleanups.
- */
+/** Evaluates each fixture once for this test, the first time it's needed. */
 function environment(
   file: string,
   fixtures: ReadonlyMap<string, Expr>,
-  modules: Modules,
-  disposeLater: DisposeLater,
-  lazy: (id: string) => Promise<unknown>,
+  call: (expr: ExprCall) => Promise<unknown>,
 ): Env {
-  const instances = new Map<ExprFactory, Promise<unknown>>();
-
-  const create = async (expr: ExprFactory): Promise<unknown> => {
-    const args = await evaluateList(expr.args, env, "factory args", true);
-    return at(file, "factory", expr.location, async () => {
-      const instance = await lookup(modules, expr.func)(...args);
-      if (instance === null || instance === undefined) return instance;
-      if (!disposeLater(instance)) {
-        const { module, export: name } = expr.func;
-        throw new TypeError(
-          `${module}#${name} returned neither a Disposable nor an AsyncDisposable`,
-        );
-      }
-      return instance;
-    });
-  };
-
+  const values = new Map<string, Promise<unknown>>();
   const env: Env = {
     file,
-    fixtures,
-    factory: (expr) => {
-      let instance = instances.get(expr);
-      if (!instance) {
-        instance = create(expr);
-        instances.set(expr, instance);
-      }
-      return instance;
-    },
     outputs: new Map(),
-    lazy,
+    fixture: (name) => {
+      let value = values.get(name);
+      if (!value) {
+        value = evaluate(fixtures.get(name)!, env);
+        values.set(name, value);
+      }
+      return value;
+    },
+    call,
   };
   return env;
 }
@@ -453,17 +400,6 @@ async function at<T>(
     }
     throw error;
   }
-}
-
-function lookup(
-  modules: Modules,
-  ref: ModuleRef,
-): (...args: Array<unknown>) => unknown {
-  const fn = modules[ref.module]?.[ref.export];
-  if (typeof fn !== "function") {
-    throw new Error(`${ref.module} has no function export named ${ref.export}`);
-  }
-  return fn as (...args: Array<unknown>) => unknown;
 }
 
 /** Restores the whole env, so writes a step makes are undone too. */

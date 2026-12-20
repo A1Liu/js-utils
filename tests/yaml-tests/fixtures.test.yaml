@@ -5,55 +5,61 @@ fixtures:
     - { amount: 10 }
   user: { name: a }
   count: 2
-  team: { lead: !fixture user }
+  team: { lead: !from user }
 tests:
   - name: passes fixtures to steps
     steps:
       - id: ledger
         call: ./ledger.ts#openLedger
       - call: ./ledger.ts#deposit
-        args: [!from ledger, !fixture deposits]
+        args: [!from ledger, !from deposits]
         expect: { match: { balance: 15 } }
       - call: ./ledger.ts#ledgerRows
-        params: { ledger: !from ledger, rows: !fixture rows }
+        params: { ledger: !from ledger, rows: !from rows }
 
   - name: a step that mutates its fixture
     steps:
       - call: ./math.ts#append
-        args: [!fixture deposits, 0]
+        args: [!from deposits, 0]
         expect: { equal: [5, 10, 0] }
 
   - name: leaves the next test's copy alone
     steps:
       - call: ./math.ts#append
-        args: [!fixture deposits, 0]
+        args: [!from deposits, 0]
         expect: { equal: [5, 10, 0] }
 
   - name: &references resolves references in args and expectations
     steps:
       - call: ./runner.ts#capture
-        args: [!fixture user, !fixture count]
+        args: [!from user, !from count]
         expect:
           { equal: { test: *references, params: { args: [{ name: a }, 2] } } }
       - call: ./math.ts#identity
         args: [{ name: a }]
-        expect: { equal: !fixture user }
+        expect: { equal: !from user }
       - call: ./runner.ts#capture
-        args: !fixture user
+        args: !from user
         expect: { equal: { test: *references, params: { args: { name: a } } } }
 
-  - name: evaluates each reference to its own copy
+  - name: gives every reference in a test the same value
     steps:
       - id: copies
         call: ./math.ts#identity
-        args: [[!fixture deposits, !fixture deposits]]
+        args: [[!from deposits, !from deposits]]
         expect: { equal: [[5, 10], [5, 10]] }
       - call: ./runner.ts#same
         args: [!from copies.0, !from copies.1]
-        expect: { equal: false }
+        expect: { equal: true }
+
+  - name: lets a fixture use the ones above it
+    steps:
+      - call: ./math.ts#identity
+        args: [!from team]
+        expect: { equal: { lead: { name: a } } }
 
   - name: evaluates only the fixtures a test references
     steps:
       - call: ./math.ts#identity
-        args: [!fixture user]
+        args: [!from user]
         expect: { equal: { name: a } }

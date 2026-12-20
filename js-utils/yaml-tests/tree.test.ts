@@ -1,8 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { LineCounter, parseDocument, type Node } from "yaml";
 import {
-  factoryTag,
-  fixtureTag,
+  callTag,
   fromTag,
   TreeReader,
   YamlTestsError,
@@ -15,7 +14,7 @@ const read = (source: string) => {
   const doc = parseDocument(source, {
     merge: true,
     lineCounter,
-    customTags: [fixtureTag, factoryTag, fromTag],
+    customTags: [callTag, fromTag],
   });
   const reader = new TreeReader("x.yaml", doc, lineCounter);
   const root = reader.expectMap(doc.contents as Node, "root");
@@ -80,14 +79,9 @@ describe("TreeReader", () => {
   it.each([
     ["a scalar", "a: 1", /x\.yaml:1:4: expected a map or a list/],
     [
-      "a fixture reference",
-      "a: !fixture f",
-      /x\.yaml:1:13: !fixture only works in args, expectations and fixtures/,
-    ],
-    [
-      "a factory",
-      "a: !factory { call: f }",
-      /!factory only works in args, expectations and fixtures/,
+      "a call",
+      "a: !call { call: f }",
+      /!call only works in args, expectations and fixtures/,
     ],
     [
       "a step output",

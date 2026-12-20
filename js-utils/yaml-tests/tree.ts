@@ -54,15 +54,8 @@ export interface ShapeOptions {
 
 export type Shaped<S extends Shape> = { [K in keyof S]: FieldValue<S[K]> };
 
-export const FIXTURE = "!fixture";
-export const FACTORY = "!factory";
+export const CALL = "!call";
 export const FROM = "!from";
-
-/** Keeps `!fixture name` a plain scalar for the expression builder. */
-export const fixtureTag: ScalarTag = {
-  tag: FIXTURE,
-  resolve: (name) => name,
-};
 
 /** Keeps `!from id.path` a plain scalar for the expression builder. */
 export const fromTag: ScalarTag = {
@@ -70,9 +63,9 @@ export const fromTag: ScalarTag = {
   resolve: (path) => path,
 };
 
-/** Keeps `!factory` a tagged map for the expression builder. */
-export const factoryTag: CollectionTag = {
-  tag: FACTORY,
+/** Keeps `!call` a tagged map for the expression builder. */
+export const callTag: CollectionTag = {
+  tag: CALL,
   collection: "map",
   resolve: (map) => map,
 };
@@ -121,10 +114,10 @@ export class TreeReader {
     return { node: target, location };
   }
 
-  /** `unalias`, for structure: `!fixture`, `!factory` and `!from` only go in expressions. */
+  /** `unalias`, for structure: `!call` and `!from` only go in expressions. */
   resolve(node: Node): { node: Node; location: Location } {
     const { node: target, location } = this.unalias(node);
-    if ([FIXTURE, FACTORY, FROM].includes(target.tag ?? "")) {
+    if ([CALL, FROM].includes(target.tag ?? "")) {
       return this.fail(
         location,
         `${target.tag} only works in args, expectations and fixtures`,
@@ -248,7 +241,7 @@ export class TreeReader {
         : [source];
       for (const map of maps) {
         const { node: from, location } = this.unalias(map);
-        if (!isMap(from) || from.tag === FACTORY) {
+        if (!isMap(from) || from.tag === CALL) {
           return this.fail(location, "a merge takes maps");
         }
         for (const [key, value] of this.entriesOf(from)) {

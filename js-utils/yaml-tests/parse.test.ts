@@ -1,10 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ExprMap } from "./expr.js";
-import {
-  parseYamlTests,
-  YamlTestsError,
-  type ParsedTest,
-} from "./parse.js";
+import { parseYamlTests, YamlTestsError, type ParsedTest } from "./parse.js";
 
 const parse = (source: string) => parseYamlTests(source, "x.test.yaml");
 

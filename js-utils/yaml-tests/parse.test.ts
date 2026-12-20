@@ -99,7 +99,7 @@ tests:
     });
   });
 
-  it("parses lazy steps in order, with what each needs", () => {
+  it("parses lazy steps in order", () => {
     const { lazy, tests } = parse(`
 lazy:
   a: { call: ./m.ts#f }
@@ -116,8 +116,8 @@ tests:
 `);
 
     expect([...lazy.keys()]).toEqual(["a", "b"]);
-    expect(lazy.get("b")).toMatchObject({ id: "b", needs: ["a"] });
-    expect(tests.map(({ needs }) => needs)).toEqual([["a", "b"], []]);
+    expect(lazy.get("b")).toMatchObject({ id: "b", lazy: ["a"] });
+    expect(tests[0].steps.map(({ lazy }) => lazy)).toEqual([[], ["b"]]);
   });
 
   it("parses expectations", () => {
@@ -281,7 +281,7 @@ tests:
     [
       "a lazy step needing one below it through defaults",
       `lazy: { a: { call: ./m.ts }, b: { call: ./m.ts#g } }\ndefaults: { calls: { ./m.ts: { params: { b: !from b } } } }\ntests: [{ name: a, steps: [${step}] }]`,
-      /lazy step a needs b through defaults, which isn't above it/,
+      /lazy step a uses b through defaults, which isn't above it/,
     ],
     [
       "an expect on a lazy step",
@@ -289,14 +289,9 @@ tests:
       /lazy step a doesn't take expect/,
     ],
     [
-      "a lazy step id that isn't an identifier",
-      `lazy: { a-b: { call: ./m.ts } }\ntests: [{ name: a, steps: [${step}] }]`,
-      /a lazy step id is letters, digits and _/,
-    ],
-    [
-      "a lazy step id the test's context has",
-      `lazy: { skip: { call: ./m.ts } }\ntests: [{ name: a, steps: [${step}] }]`,
-      /a lazy step id is letters, digits and _, and not one of task/,
+      "a bad lazy step id",
+      `lazy: { a.b: { call: ./m.ts } }\ntests: [{ name: a, steps: [${step}] }]`,
+      /a lazy step id is letters, digits, _ and -/,
     ],
     [
       "a step with a lazy step's id",

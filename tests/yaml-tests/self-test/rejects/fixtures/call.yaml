@@ -1,0 +1,3 @@
+fixtures:
+  fn: ./m.ts
+tests: [{ name: a, steps: [{ call: !fixture fn }] }]

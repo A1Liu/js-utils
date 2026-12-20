@@ -1,0 +1,8 @@
+fixtures:
+  user: { name: a }
+  team: { lead: !fixture user }
+tests:
+  - name: an unknown fixture
+    steps: [{ call: ./m.ts#id, args: [!fixture nope] }]
+  - name: a fixture that uses another
+    steps: [{ call: ./m.ts#id, args: [!fixture team] }]

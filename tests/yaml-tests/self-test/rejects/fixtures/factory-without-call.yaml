@@ -1,0 +1,3 @@
+fixtures:
+  f: !factory { args: [] }
+tests: [{ name: t, steps: [{ call: ./m.ts, args: [!fixture f] }] }]

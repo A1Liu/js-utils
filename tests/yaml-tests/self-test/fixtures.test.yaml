@@ -1,0 +1,52 @@
+defaults:
+  call: ./harness.ts#run
+tests:
+  - name: fails on a fixture it can't evaluate, at the reference
+    steps:
+      - params: { file: cases/fixtures.yaml }
+        expect:
+          equal:
+            an unknown fixture:
+              status: failed
+              error:
+                {
+                  name: Error,
+                  message: no fixture named nope,
+                  at: [fixture 6:48],
+                }
+            a fixture that uses another:
+              status: failed
+              error:
+                name: Error
+                message: a fixture can't use other fixtures
+                at: [fixture 3:26]
+
+  - name: parses a factory into its call and args
+    steps:
+      - call: ./harness.ts#parse
+        params: { file: cases/factories.yaml }
+        expect:
+          match:
+            fixtures:
+              db:
+                kind: factory
+                func: { module: ./m.ts, export: open }
+                args: { kind: array, items: [{ kind: value, value: main }] }
+                location: "3:5"
+              merged:
+                func: { module: ./m.ts, export: open }
+
+  - name: rejects fixtures and factories where they don't go
+    steps:
+      - call: ./harness.ts#rejections
+        params: { folder: rejects/fixtures }
+        expect:
+          equal:
+            call.yaml: "3:45: !fixture only works in args, expectations and fixtures"
+            factory-outside-fixtures.yaml: "1:60: !factory only works inside fixtures"
+            factory-unknown-key.yaml: "2:39: !factory doesn't take params"
+            factory-without-call.yaml: "2:15: !factory needs call"
+            merged.yaml: "3:66: a merge takes maps"
+            reference-not-a-name.yaml: "1:60: !fixture takes a fixture name"
+            step-output.yaml: "1:23: !from only works in a test's steps"
+            whole-step.yaml: "3:37: !fixture only works in args, expectations and fixtures"

@@ -1,0 +1,10 @@
+fixtures:
+  db: !factory
+    call: ./m.ts#open
+    args: [main]
+  merged: !factory
+    <<: { call: ./m.ts#open }
+    args: [merged]
+tests:
+  - name: t
+    steps: [{ call: ./m.ts#id, args: [!fixture db, !fixture merged] }]

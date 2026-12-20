@@ -299,6 +299,16 @@ tests:
       /x\.test\.yaml:1:30: a test doesn't take override/,
     ],
     [
+      "a concurrent file's test with env",
+      "concurrent: true\ntests: [{ name: a, env: { A: a }, steps: [{ call: ./m.ts }] }]",
+      /x\.test\.yaml:2:9: a concurrent file's tests can't set env/,
+    ],
+    [
+      "a concurrent file with env",
+      "concurrent: true\nenv: { A: a }\ntests: [{ name: a, steps: [{ call: ./m.ts }] }]",
+      /x\.test\.yaml:2:6: a concurrent file's tests can't set env/,
+    ],
+    [
       "todo without an expectation",
       "tests: [{ name: a, steps: [{ call: ./m.ts, expect: { todo: true } }] }]",
       /expect takes equal, match, arrayEqualsUnordered, throws and passes/,

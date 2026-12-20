@@ -69,14 +69,14 @@ export interface ParsedFile {
   fixtures: Map<string, Expr>;
   defaults: ParsedDefaults;
   tests: Array<ParsedTest>;
-  /** How many of the file's tests run at once; 1 runs them in order. */
-  concurrency: number;
+  /** Whether the file's tests run at the same time. */
+  concurrent: boolean;
   /** Every module the file references, in first-use order. */
   modules: Array<string>;
 }
 
 const FILE = {
-  concurrency: "unknown?",
+  concurrent: "boolean?",
   env: "unknown?",
   fixtures: "unknown?",
   defaults: "unknown?",
@@ -202,14 +202,12 @@ export function parseYamlTests(source: string, file: string): ParsedFile {
 
   // `process.env` is one for every test, so tests that run at once can't each
   // have their own.
-  const concurrency = root.concurrency
-    ? parseConcurrency(ctx, root.concurrency)
-    : 1;
+  const concurrent = root.concurrent ?? false;
   const withEnv = parsed.find(({ env }) => Object.keys(env).length > 0);
-  if (concurrency > 1 && withEnv) {
+  if (concurrent && withEnv) {
     reader.fail(
       Object.keys(env).length > 0 ? reader.locate(root.env!) : withEnv.location,
-      "tests that run at once can't set env; set concurrency.max to 1",
+      "a concurrent file's tests can't set env",
     );
   }
 
@@ -217,7 +215,7 @@ export function parseYamlTests(source: string, file: string): ParsedFile {
     fixtures,
     defaults,
     tests: parsed,
-    concurrency,
+    concurrent,
     modules: [...modules],
   };
 }
@@ -234,28 +232,6 @@ function callsIn(expr: Expr): Array<ExprCall> {
     default:
       return [];
   }
-}
-
-/** `concurrency: { max }`: how many tests run at once. */
-function parseConcurrency(ctx: ParseContext, node: Node): number {
-  const { reader } = ctx;
-  const { max } = reader.expectShape(
-    node,
-    "concurrency",
-    { max: "unknown" },
-    { strict: true },
-  );
-  const { value } = reader.expectScalar(
-    max,
-    "max must be a whole number, 1 or more",
-  );
-  if (typeof value !== "number" || !Number.isInteger(value) || value < 1) {
-    return reader.fail(
-      reader.locate(max),
-      "max must be a whole number, 1 or more",
-    );
-  }
-  return value;
 }
 
 function parseDefaults(ctx: ParseContext, node: Node): ParsedDefaults {

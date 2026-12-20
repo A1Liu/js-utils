@@ -29,62 +29,13 @@ type Checks = Array<[(typeof CHECKS)[number], unknown]>;
 
 export function defineYamlTests(file: string, modules: Modules): void {
   const parsed = parseYamlTests(readFileSync(file, "utf8"), file);
-  const concurrent = parsed.concurrency > 1;
-  const order = concurrent ? test.concurrent : test.sequential;
-  const slot = concurrent ? limiter(parsed.concurrency) : undefined;
+  const order = parsed.concurrent ? test.concurrent : test.sequential;
   for (const spec of parsed.tests) {
     const register = spec.mode === "run" ? order : order[spec.mode];
-    register(spec.name, (context) => {
-      const run = () => runTest(file, spec, parsed, modules, context);
-      return slot ? slot(run, context.signal) : run();
-    });
+    register(spec.name, (context) =>
+      runTest(file, spec, parsed, modules, context),
+    );
   }
-}
-
-/**
- * Runs at most `max` of the calls it's given at once, the rest in turn, since
- * vitest's own limit is for every file. A call gives up its place, or its turn,
- * when its test's `signal` aborts, as vitest does on a timeout, so one test
- * that never finishes doesn't hold up the rest.
- */
-function limiter(max: number) {
-  let running = 0;
-  const waiting: Array<() => void> = [];
-  const wait = (signal: AbortSignal) =>
-    new Promise<void>((start, stop) => {
-      const take = () => {
-        signal.removeEventListener("abort", cancel);
-        start();
-      };
-      const cancel = () => {
-        waiting.splice(waiting.indexOf(take), 1);
-        stop(signal.reason);
-      };
-      waiting.push(take);
-      signal.addEventListener("abort", cancel, { once: true });
-    });
-
-  return async <T>(run: () => Promise<T>, signal: AbortSignal): Promise<T> => {
-    if (running < max) running += 1;
-    else await wait(signal);
-
-    let released = false;
-    const release = () => {
-      if (released) return;
-      released = true;
-      // A waiting call takes this one's place rather than its count.
-      const next = waiting.shift();
-      if (next) next();
-      else running -= 1;
-    };
-    signal.addEventListener("abort", release, { once: true });
-    try {
-      return await run();
-    } finally {
-      signal.removeEventListener("abort", release);
-      release();
-    }
-  };
 }
 
 /**
@@ -97,14 +48,14 @@ export async function runTest(
   {
     fixtures,
     defaults,
-    concurrency,
-  }: Pick<ParsedFile, "fixtures" | "defaults" | "concurrency">,
+    concurrent,
+  }: Pick<ParsedFile, "fixtures" | "defaults" | "concurrent">,
   modules: Modules,
   test: TestContext,
 ): Promise<void> {
   // Tests that run at once don't set env, and restoring one's snapshot would
   // undo what the others write.
-  const restoreEnv = concurrency > 1 ? () => {} : applyEnv(spec.env);
+  const restoreEnv = concurrent ? () => {} : applyEnv(spec.env);
   const disposals = new Map<unknown, () => unknown>();
   const disposeLater: DisposeLater = (value) => {
     const dispose = disposerOf(value);

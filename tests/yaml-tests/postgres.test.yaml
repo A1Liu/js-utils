@@ -6,6 +6,8 @@ fixtures:
         setup: |
           CREATE TABLE items (id int PRIMARY KEY, name text, added timestamptz);
           INSERT INTO items VALUES (1, 'a', '2026-01-01T00:00:00Z');
+          CREATE TABLE notes (id serial PRIMARY KEY, body text);
+          CREATE TABLE docs (id int PRIMARY KEY, body jsonb);
 
   dbIsolated: !factory
     call: "@a1liu/js-utils/yaml-tests/postgres#connect"
@@ -41,6 +43,43 @@ tests:
       - params:
           table: items
           rows: [{ id: 2, name: b }, { id: 1, name: a }]
+
+  - name: seeds rows, with defaults for the columns they leave out
+    steps:
+      - call: "@a1liu/js-utils/yaml-tests/postgres#seed"
+        params:
+          tables:
+            items:
+              - { id: 2, name: b, added: "2026-02-01T00:00:00Z" }
+              - { id: 3 }
+            notes: [{}, { body: hi }]
+      - params:
+          table: items
+          rows:
+            - { id: 1, name: a, added: "2026-01-01T00:00:00.000Z" }
+            - { id: 2, name: b, added: "2026-02-01T00:00:00.000Z" }
+            - { id: 3, name: null, added: null }
+      - params:
+          table: notes
+          rows: [{ id: 1, body: null }, { id: 2, body: hi }]
+
+  - name: seeds json as json
+    steps:
+      - call: "@a1liu/js-utils/yaml-tests/postgres#seed"
+        params:
+          tables:
+            docs:
+              - { id: 1, body: [a, b] }
+              - { id: 2, body: { k: v } }
+              - { id: 3, body: hi }
+              - { id: 4, body: null }
+      - params:
+          table: docs
+          rows:
+            - { id: 1, body: [a, b] }
+            - { id: 2, body: { k: v } }
+            - { id: 3, body: hi }
+            - { id: 4, body: null }
 
   - name: compares the named columns, with timestamps as ISO strings
     steps:

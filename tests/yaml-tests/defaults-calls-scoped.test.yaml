@@ -1,0 +1,17 @@
+defaults:
+  calls:
+    ./runner.ts#capture: { params: { db: 1 } }
+    ./math.ts#add: { args: [1, 2] }
+tests:
+  - name: &keeps keeps a call's defaults from other calls
+    steps:
+      - call: ./math.ts#add
+        args: [2, 2]
+        expect: { equal: 4 }
+      - call: ./runner.ts#capture
+        expect: { equal: { test: *keeps, params: { db: 1 } } }
+
+  - name: gives a function its call's default args
+    steps:
+      - call: ./math.ts#add
+        expect: { equal: 3 }

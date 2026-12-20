@@ -46,6 +46,8 @@ export interface ParsedTest {
   name: string;
   mode: "run" | "skip" | "only";
   env: Record<string, string | null>;
+  /** Fixture values this test uses instead of the file's. */
+  overrides: Map<string, Expr>;
   steps: Array<ParsedStep>;
   location: Location;
 }
@@ -80,6 +82,7 @@ const STEP = { ...INPUT, id: "string?", expect: "unknown?" } as const;
 const TEST = {
   name: "string",
   env: "unknown?",
+  overrides: "unknown?",
   steps: "unknown",
   skip: "boolean?",
   only: "boolean?",
@@ -143,12 +146,18 @@ export function parseYamlTests(source: string, file: string): ParsedFile {
   if (tests.items.length === 0) {
     return reader.fail(tests.location, "tests must not be empty");
   }
-  const parsed = tests.items.map((test) => parseTest(ctx, test, env));
+  const names = [...fixtures.keys()];
+  const parsed = tests.items.map((test) => parseTest(ctx, test, env, names));
 
-  // A fixture only uses the ones above it, so none waits on itself.
-  const above = new Set<string>();
+  // A fixture, or a test's override of one, only uses the fixtures above it,
+  // so none waits on itself.
   const fixtureCalls: Array<ExprCall> = [];
-  for (const [name, expr] of fixtures) {
+  const definitions = [
+    ...fixtures,
+    ...parsed.flatMap(({ overrides }) => [...overrides]),
+  ];
+  for (const [name, expr] of definitions) {
+    const above = new Set(names.slice(0, names.indexOf(name)));
     for (const call of callsIn(expr)) {
       fixtureCalls.push(call);
       const missing = defaults.calls
@@ -161,7 +170,6 @@ export function parseYamlTests(source: string, file: string): ParsedFile {
         );
       }
     }
-    above.add(name);
   }
 
   const called = new Set([
@@ -224,6 +232,7 @@ function parseTest(
   ctx: ParseContext,
   node: Node,
   fileEnv: Record<string, string | null>,
+  fixtures: Array<string>,
 ): ParsedTest {
   const { reader } = ctx;
   const fields = reader.expectShape(node, "a test", TEST);
@@ -260,8 +269,35 @@ function parseTest(
     location,
     mode: modes[0] ?? "run",
     env: { ...fileEnv, ...parseEnv(ctx, fields.env) },
+    overrides: fields.overrides
+      ? parseOverrides(ctx, fields.overrides, fixtures)
+      : new Map(),
     steps,
   };
+}
+
+/** Each override, parsed where only the fixtures above the one it replaces are in scope. */
+function parseOverrides(
+  ctx: ParseContext,
+  node: Node,
+  fixtures: Array<string>,
+): Map<string, Expr> {
+  const { reader } = ctx;
+  const all = ctx.fixtures;
+  const overrides = new Map<string, Expr>();
+  for (const [name, value] of reader.expectMap(node, "overrides").entries) {
+    const index = fixtures.indexOf(name);
+    if (index < 0) {
+      reader.fail(reader.locate(value), `no fixture has name ${name}`);
+    }
+    ctx.fixtures = new Set(fixtures.slice(0, index));
+    try {
+      overrides.set(name, parseExpr(ctx, value, "fixtures"));
+    } finally {
+      ctx.fixtures = all;
+    }
+  }
+  return overrides;
 }
 
 function parseStep(ctx: ParseContext, node: Node, scope: Scope): ParsedStep {

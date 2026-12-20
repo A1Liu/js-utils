@@ -94,6 +94,26 @@ tests:
       `fixtures: { a: 1 }\ntests: [{ name: t, steps: [{ call: ./m.ts, args: [!fixture a] }] }]`,
       /x\.test\.yaml:2:\d+: unknown tag !fixture; YAML tests take !call and !from/,
     ],
+    [
+      "an override of no fixture",
+      `tests: [{ name: t, overrides: { nope: 1 }, steps: [${step}] }]`,
+      /no fixture has name nope/,
+    ],
+    [
+      "an override using a fixture below the one it replaces",
+      `fixtures: { a: 1, b: 2 }\ntests: [{ name: t, overrides: { a: !from b }, steps: [${step}] }]`,
+      /no fixture above has name b/,
+    ],
+    [
+      "an override using the fixture it replaces",
+      `fixtures: { a: 1 }\ntests: [{ name: t, overrides: { a: [!from a] }, steps: [${step}] }]`,
+      /no fixture above has name a/,
+    ],
+    [
+      "an override using a step's output",
+      `fixtures: { a: 1 }\ntests: [{ name: t, overrides: { a: !from s }, steps: [{ id: s, call: ./m.ts }] }]`,
+      /no fixture above has name s/,
+    ],
   ])("rejects %s", (_, source, message) => {
     expect(() => parse(source)).toThrow(YamlTestsError);
     expect(() => parse(source)).toThrow(message);

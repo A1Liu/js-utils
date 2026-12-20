@@ -28,6 +28,18 @@ tests:
     expect(modules).toEqual(["./db.ts", "./m.ts"]);
   });
 
+  it("orders merged fixtures where the merge is", () => {
+    const { fixtures } = parse(`
+base: &base { user: { name: a } }
+fixtures:
+  <<: *base
+  team: { lead: !from user }
+tests: [{ name: t, steps: [${step}] }]
+`);
+
+    expect([...fixtures.keys()]).toEqual(["user", "team"]);
+  });
+
   it.each([
     [
       "a fixture below",
@@ -82,7 +94,7 @@ tests:
     [
       "a fixture as a whole step",
       "fixtures:\n  check: { call: ./m.ts }\ntests: [{ name: a, steps: [!from check] }]",
-      /x\.test\.yaml:3:34: !from only works in args, expectations and fixtures/,
+      /x\.test\.yaml:3:34: !from only works in args, expectations, fixtures and defaults/,
     ],
     [
       "a fixture as a call",
@@ -113,6 +125,19 @@ tests:
       "an override using a step's output",
       `fixtures: { a: 1 }\ntests: [{ name: t, overrides: { a: !from s }, steps: [{ id: s, call: ./m.ts }] }]`,
       /no fixture above has name s/,
+      "a !call that isn't a map",
+      `fixtures:\n  db: !call ./db.ts#open\ntests: [{ name: t, steps: [${step}] }]`,
+      /x\.test\.yaml:2:7: !call takes a step: call, and args or params/,
+    ],
+    [
+      "a !from that isn't a name",
+      `tests: [{ name: t, steps: [{ call: ./m.ts, args: !from [a] }] }]`,
+      /!from takes a step id or fixture name/,
+    ],
+    [
+      "a step that is a !call",
+      `tests: [{ name: t, steps: [!call { call: ./m.ts }] }]`,
+      /!call only works in fixtures/,
     ],
   ])("rejects %s", (_, source, message) => {
     expect(() => parse(source)).toThrow(YamlTestsError);

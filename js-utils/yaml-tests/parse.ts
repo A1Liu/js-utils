@@ -1,6 +1,5 @@
 import { isMap, isScalar, LineCounter, parseDocument, type Node } from "yaml";
 import {
-  collecting,
   ID,
   INPUT,
   parseExpr,
@@ -14,7 +13,9 @@ import {
   type Scope,
 } from "./expr.js";
 import {
+  CALL,
   callTag,
+  FROM,
   fromTag,
   TreeReader,
   YamlTestsError,
@@ -112,9 +113,13 @@ export function parseYamlTests(source: string, file: string): ParsedFile {
   if (unknownTag) {
     const [{ line, col } = { line: 0, col: 0 }] = unknownTag.linePos ?? [];
     const tag = /Unresolved tag: (\S+)/.exec(unknownTag.message)?.[1];
-    throw new YamlTestsError(
-      `${file}:${line}:${col}: unknown tag ${tag}; YAML tests take !call and !from`,
-    );
+    const message =
+      tag === CALL
+        ? `${CALL} takes a step: call, and args or params`
+        : tag === FROM
+          ? `${FROM} takes a step id or fixture name`
+          : `unknown tag ${tag}; YAML tests take ${CALL} and ${FROM}`;
+    throw new YamlTestsError(`${file}:${line}:${col}: ${message}`);
   }
   if (!doc.contents) throw new YamlTestsError(`${file}: the file is empty`);
 
@@ -307,12 +312,11 @@ function parseStep(ctx: ParseContext, node: Node, scope: Scope): ParsedStep {
   if (fields.id !== undefined && !ID.test(fields.id)) {
     reader.fail(location, "a step id is letters, digits, _ and -");
   }
-  const [step, uses] = collecting(ctx, () => ({
+  return {
     ...parseInput(ctx, node, scope, "a step"),
     id: fields.id,
     expect: fields.expect && parseExpect(ctx, fields.expect, scope),
-  }));
-  return { ...step, uses };
+  };
 }
 
 function parseExpect(

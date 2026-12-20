@@ -1,0 +1,5 @@
+tests:
+  - name: fails a test on input it can't run, where it's written
+    steps:
+      - call: ../harness.ts#run
+        params: { folder: rejections }

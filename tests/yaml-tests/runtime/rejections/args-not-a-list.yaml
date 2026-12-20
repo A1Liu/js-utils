@@ -1,0 +1,15 @@
+tests:
+  - name: t
+    steps:
+      - call: ../../cases.ts#add
+        args:
+          a: 1
+expect:
+  equal:
+    t:
+      status: failed
+      error:
+        name: TypeError
+        message: args must be a list
+        at:
+          - args 6:11

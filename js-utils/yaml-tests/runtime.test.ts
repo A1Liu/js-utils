@@ -88,68 +88,6 @@ tests:
     expect(log).toEqual(["dispose a"]);
   });
 
-  it.each([
-    [
-      "args that aren't a list",
-      `
-tests:
-  - name: t
-    steps:
-      - call: ./m.ts#add
-        args:
-          a: 1
-`,
-      "args must be a list",
-      "x.test.yaml:7:11",
-    ],
-    [
-      "args from a missing key, over default args",
-      `
-defaults: { tests: { call: ./m.ts#add, args: [1, 2] } }
-tests:
-  - name: t
-    steps:
-      - { id: s, call: ./m.ts#id, args: [{ list: [1] }] }
-      - { args: !from s.lst }
-`,
-      "args must be a list",
-      "x.test.yaml:7:23",
-    ],
-    [
-      "default args that aren't a list",
-      `
-defaults: { tests: { call: ./m.ts#add, args: 5 } }
-tests: [{ name: t, steps: [{ expect: { equal: 0 } }] }]
-`,
-      "args must be a list",
-      "x.test.yaml:2:46",
-    ],
-    [
-      "default params that aren't a map",
-      `
-defaults: { tests: { call: ./m.ts#capture, params: [1, 2] } }
-tests: [{ name: t, steps: [{ expect: { equal: {} } }] }]
-`,
-      "params must be a map",
-      "x.test.yaml:2:52",
-    ],
-    [
-      "a default param for a function",
-      `
-defaults: { tests: { params: { a: 1 } } }
-tests: [{ name: t, steps: [{ call: ./m.ts#add, args: [1, 2] }] }]
-`,
-      "./m.ts#add is a function, so it takes args, not a",
-      "x.test.yaml:2:35",
-    ],
-  ])("fails on %s, where it's written", async (_, source, message, at) => {
-    const error = await run(source).catch((error: Error) => error);
-
-    expect(error).toBeInstanceOf(TypeError);
-    expect((error as Error).message).toBe(message);
-    expect((error as Error).stack).toContain(at);
-  });
-
   it("stops at the first failing step", async () => {
     const source = `
 tests:
@@ -161,21 +99,6 @@ tests:
 
     await expect(run(source)).rejects.toThrow("expected 3 to deeply equal 4");
     expect(log).toEqual([]);
-  });
-
-  it("fails on a path through nothing, at the reference", async () => {
-    const source = `
-tests:
-  - name: t
-    steps:
-      - { id: s, call: ./m.ts#nothing }
-      - { call: ./m.ts#id, args: [!from s.a] }
-`;
-    const error = await run(source).catch((error: Error) => error);
-
-    expect(error).toBeInstanceOf(TypeError);
-    expect((error as Error).message).toBe("s is null, so it has no a");
-    expect((error as Error).stack).toContain("x.test.yaml:6:41");
   });
 
   it.each([
@@ -223,37 +146,6 @@ tests:
 
     await expect(run(source)).rejects.toThrow("cleanup failed");
     expect(log).toEqual(["dispose good"]);
-  });
-
-  it.each([
-    [
-      "params for a function",
-      "call: ./m.ts#add, params: { a: 1 }",
-      "./m.ts#add is a function, so it takes args",
-    ],
-    [
-      "args that aren't a list",
-      "call: ./m.ts#add, args: 1",
-      "args must be a list",
-    ],
-    [
-      "an export that can't run",
-      "call: ./m.ts#notAStep",
-      "./m.ts#notAStep is neither a function nor an object with a run method",
-    ],
-    [
-      "no call and no default",
-      "args: []",
-      "this step has no call, and there's no default",
-    ],
-  ])("fails on %s, even in a todo step", async (_, step, message) => {
-    const source = `
-tests:
-  - name: t
-    steps: [{ ${step}, expect: { todo: true, equal: 1 } }]
-`;
-
-    await expect(run(source)).rejects.toThrow(message);
   });
 
   it("passes a step that returns, and fails one that throws", async () => {

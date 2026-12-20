@@ -1,5 +1,4 @@
 fixtures:
-  db: !factory { call: ./steps.ts#store }
   chapter: { id: 42, enabled: true }
   bridged:
     user_id: 1
@@ -8,27 +7,24 @@ fixtures:
     status: ok
   ada: &ada { id: 1, email: ada@example.org, updated_at: 2025-02-01T00:00:00Z }
   bo: { id: 2, email: bo@example.org, updated_at: 2025-03-01T00:00:00Z }
-lazy:
-  api: { call: ./steps.ts#api }
+  tables: {}
+  responses: []
+  db: !call { call: ./steps.ts#store, params: { tables: !from tables } }
+  api: !call { call: ./steps.ts#api, args: [!from responses] }
 defaults:
   calls:
-    "@a1liu/js-utils/yaml-tests/postgres#seed":
-      params: { db: !fixture db }
-    ./steps.ts#respond: { params: { api: !from api } }
     ./steps.ts#reconcile:
-      params:
-        { db: !fixture db, api: !from api, checkpoint: 2025-06-01T00:00:00Z }
+      params: { db: !from db, api: !from api, checkpoint: 2025-06-01T00:00:00Z }
     ./steps.ts#calls: { params: { api: !from api } }
     "@a1liu/js-utils/yaml-tests/postgres#rows":
-      params: { db: !fixture db, table: bridges }
+      params: { db: !from db, table: bridges }
 tests:
   - name: creates users newest first
+    overrides:
+      tables:
+        chapters: [!from chapter]
+        users: [!from ada, !from bo]
     steps:
-      - call: &seed "@a1liu/js-utils/yaml-tests/postgres#seed"
-        params:
-          tables:
-            chapters: [!fixture chapter]
-            users: [!fixture ada, !fixture bo]
       - call: ./steps.ts#reconcile
         expect:
           match:
@@ -61,16 +57,15 @@ tests:
             - { user_id: 1, remote_id: 1002, status: ok }
 
   - name: adds every enabled chapter, in any order
+    overrides:
+      tables:
+        chapters:
+          - !from chapter
+          - { id: 43, enabled: true }
+          - { id: 44, enabled: false }
+        bridges: [!from bridged]
+        users: [!from ada]
     steps:
-      - call: *seed
-        params:
-          tables:
-            chapters:
-              - !fixture chapter
-              - { id: 43, enabled: true }
-              - { id: 44, enabled: false }
-            bridges: [!fixture bridged]
-            users: [!fixture ada]
       - call: ./steps.ts#reconcile
         expect: { match: { considered: 1, ok: 1 } }
       - call: ./steps.ts#calls
@@ -81,23 +76,20 @@ tests:
             - { method: PUT, path: /users/555, body: { add_chapter_ids: [42] } }
 
   - name: retries a 500 and records a 422
+    overrides:
+      tables:
+        chapters: [!from chapter]
+        bridges: [!from bridged]
+        users:
+          - { <<: *ada, updated_at: 2025-04-01T00:00:00Z }
+          - !from bo
+      responses:
+        - { method: PUT, path: /users/555, status: 500 }
+        - method: POST
+          path: /users
+          status: 422
+          body: { error: email invalid }
     steps:
-      - call: *seed
-        params:
-          tables:
-            chapters: [!fixture chapter]
-            bridges: [!fixture bridged]
-            users:
-              - { <<: *ada, updated_at: 2025-04-01T00:00:00Z }
-              - !fixture bo
-      - call: ./steps.ts#respond
-        params:
-          responses:
-            - { method: PUT, path: /users/555, status: 500 }
-            - method: POST
-              path: /users
-              status: 422
-              body: { error: email invalid }
       - call: ./steps.ts#reconcile
         expect: { match: { considered: 2, ok: 1, failed: 1 } }
       - call: ./steps.ts#calls
@@ -118,18 +110,13 @@ tests:
               error: 'http 422: {"error":"email invalid"}'
 
   - name: stops at the checkpoint and the limit
+    overrides:
+      tables:
+        users:
+          - !from ada
+          - !from bo
+          - { id: 3, email: cy@example.org, updated_at: 2025-07-01T00:00:00Z }
     steps:
-      - call: *seed
-        params:
-          tables:
-            users:
-              - !fixture ada
-              - !fixture bo
-              - {
-                  id: 3,
-                  email: cy@example.org,
-                  updated_at: 2025-07-01T00:00:00Z,
-                }
       - call: ./steps.ts#reconcile
         params: { limit: 1 }
         expect:
@@ -151,16 +138,13 @@ tests:
         params: { calls: [] }
 
   - name: creates a user the API deleted again
+    overrides:
+      tables:
+        chapters: [!from chapter]
+        bridges: [!from bridged]
+        users: [!from ada]
+      responses: [{ method: PUT, path: /users/555, status: 404 }]
     steps:
-      - call: *seed
-        params:
-          tables:
-            chapters: [!fixture chapter]
-            bridges: [!fixture bridged]
-            users: [!fixture ada]
-      - call: ./steps.ts#respond
-        params:
-          responses: [{ method: PUT, path: /users/555, status: 404 }]
       - call: ./steps.ts#reconcile
       - call: ./steps.ts#calls
         params:

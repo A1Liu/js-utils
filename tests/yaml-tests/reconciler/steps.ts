@@ -3,6 +3,7 @@
 import type { Step } from "@a1liu/js-utils/yaml-tests";
 import {
   connect,
+  seed,
   type PostgresConnection,
 } from "@a1liu/js-utils/yaml-tests/postgres";
 import type pg from "pg";
@@ -12,24 +13,31 @@ import { reconcile as run, SCHEMA } from "./reconciler.js";
 
 type Db = PostgresConnection | null;
 
-/** A `!factory`: the reconciler's tables in a schema of their own. */
-export function store(): Promise<Db> {
-  return connect({ isolation: "schema", setup: SCHEMA });
+/** The reconciler's tables, in a schema of their own, holding `tables`' rows. */
+export const store: Step<{
+  tables: Record<string, Array<Record<string, unknown>>>;
+}> = {
+  async run(context, { tables }) {
+    const db = await connect({ isolation: "schema", setup: SCHEMA });
+    try {
+      await seed.run(context, { db, tables });
+    } catch (error) {
+      await db?.[Symbol.asyncDispose]();
+      throw error;
+    }
+    return db;
+  },
+};
+
+/** The mock API, answering with `responses` first. */
+export function api(responses: Array<Response>): Promise<MockApi> {
+  return new MockApi(responses).listen();
 }
 
 /** `db`, or a skipped test without `DATABASE_URL`. */
 function client(db: Db, { skip }: TestContext): pg.Client {
   return (db ?? skip("DATABASE_URL is not set")).client;
 }
-
-/** A lazy step: the mock API, closed after the test. */
-export function api(): Promise<MockApi> {
-  return new MockApi().listen();
-}
-
-export const respond: Step<{ api: MockApi; responses: Array<Response> }> = {
-  run: (_, { api, responses }) => api.respond(responses),
-};
 
 export const reconcile: Step<{
   db: Db;

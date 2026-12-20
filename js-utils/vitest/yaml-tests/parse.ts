@@ -169,9 +169,7 @@ export function parseYamlTests(source: string, file: string): ParsedFile {
   const needs = (input: ParsedInput): Array<string> => {
     const call = input.call ?? defaults.call;
     const forCall = call && defaults.calls.get(refKey(call));
-    return [
-      ...new Set([...defaults.lazy, ...(forCall?.lazy ?? []), ...input.lazy]),
-    ];
+    return [...new Set([...(forCall?.lazy ?? []), ...input.lazy])];
   };
   const above = new Set<string>();
   for (const step of lazy.values()) {
@@ -236,7 +234,7 @@ function parseDefaults(ctx: ParseContext, node: Node): ParsedDefaults {
       if (calls.has(key)) {
         reader.fail(reader.locate(value), `two defaults for ${key}`);
       }
-      calls.set(key, parseInput(ctx, value, "defaults", what));
+      calls.set(key, parseInput(ctx, value, "calls", what));
     }
   }
   return { ...parseInput(ctx, node, "defaults", "defaults"), calls };

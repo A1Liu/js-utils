@@ -67,7 +67,10 @@ export class YamlTests {
     });
   }
 
-  /** The `SCOPE` fixture for test `index`, closed after the test. */
+  /**
+   * The `SCOPE` fixture for test `index`. The test's body closes it, so this
+   * only closes what a lazy step made when one failed before the body ran.
+   */
   async scope(
     context: TestContext,
     index: number,
@@ -92,7 +95,7 @@ export class YamlTests {
 
   /** A test's body. */
   test(context: TestContext): Promise<void> {
-    return scopeOf(context).run();
+    return scopeOf(context).complete();
   }
 }
 
@@ -109,6 +112,7 @@ export class TestScope {
   private readonly disposals = new Map<unknown, () => unknown>();
   private readonly lazyOutputs = new Map<string, Promise<unknown>>();
   private readonly restoreEnv: () => void;
+  private closed = false;
 
   constructor(
     private readonly file: string,
@@ -145,12 +149,25 @@ export class TestScope {
     return output;
   }
 
-  /** Runs the test's steps in order. */
-  async run(): Promise<void> {
-    for (const step of this.spec.steps) {
-      const output = await this.execute(step);
-      if (step.id !== undefined) this.env.outputs.set(step.id, output);
+  /**
+   * Sets up the lazy steps the test needs, runs its steps, and closes the
+   * scope, throwing what failed.
+   */
+  async complete(): Promise<void> {
+    const errors: Array<unknown> = [];
+    try {
+      for (const id of this.parsed.lazy.keys()) {
+        if (this.spec.needs.includes(id)) await this.lazy(id);
+      }
+      for (const step of this.spec.steps) {
+        const output = await this.execute(step);
+        if (step.id !== undefined) this.env.outputs.set(step.id, output);
+      }
+    } catch (error) {
+      errors.push(error);
     }
+    errors.push(...(await this.close()));
+    throwAll(errors, this.spec.name);
   }
 
   private async execute(step: ParsedStep): Promise<unknown> {
@@ -170,8 +187,13 @@ export class TestScope {
     return runStep(file, step, invoke, checks, test, this.disposeLater);
   }
 
-  /** Disposes what the test made, last first, restores the env, and returns what threw. */
+  /**
+   * Disposes what the test made, last first, restores the env, and returns
+   * what threw. Only the first call does anything.
+   */
   async close(): Promise<Array<unknown>> {
+    if (this.closed) return [];
+    this.closed = true;
     const errors: Array<unknown> = [];
     for (const dispose of [...this.disposals.values()].reverse()) {
       try {
@@ -185,26 +207,15 @@ export class TestScope {
   }
 }
 
-/**
- * Runs one parsed test, throwing what fails it. Lazy steps run when first
- * needed, as no fixtures set them up first.
- */
-export async function runTest(
+/** Runs one parsed test without vitest's fixtures, throwing what fails it. */
+export function runTest(
   file: string,
   spec: ParsedTest,
   parsed: Pick<ParsedFile, "fixtures" | "lazy" | "defaults">,
   modules: Modules,
   test: TestContext,
 ): Promise<void> {
-  const scope = new TestScope(file, parsed, spec, modules, test);
-  const errors: Array<unknown> = [];
-  try {
-    await scope.run();
-  } catch (error) {
-    errors.push(error);
-  }
-  errors.push(...(await scope.close()));
-  throwAll(errors, spec.name);
+  return new TestScope(file, parsed, spec, modules, test).complete();
 }
 
 function throwAll(errors: Array<unknown>, name: string): void {

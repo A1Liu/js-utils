@@ -438,7 +438,7 @@ tests:
   });
 
   describe("with lazy steps", () => {
-    it("runs one once, when a step first needs it", async () => {
+    it("runs one once, before the first step", async () => {
       await run(`
 lazy:
   logged: { call: ./m.ts#record, args: [lazy] }
@@ -446,11 +446,11 @@ tests:
   - name: t
     steps:
       - { call: ./m.ts#record, args: [first] }
-      - { call: ./m.ts#id, args: [!from logged], expect: { equal: 2 } }
-      - { call: ./m.ts#id, args: [!from logged], expect: { equal: 2 } }
+      - { call: ./m.ts#id, args: [!from logged], expect: { equal: 1 } }
+      - { call: ./m.ts#id, args: [!from logged], expect: { equal: 1 } }
 `);
 
-      expect(log).toEqual(["first", "lazy"]);
+      expect(log).toEqual(["lazy", "first"]);
     });
 
     it("runs none that no step needs", async () => {
@@ -504,7 +504,7 @@ tests:
       - { call: ./m.ts#id, args: [!from opened] }
 `);
 
-      expect(log).toEqual(["dispose lazy", "dispose step"]);
+      expect(log).toEqual(["dispose step", "dispose lazy"]);
     });
 
     it("fails the test at the lazy step that throws", async () => {

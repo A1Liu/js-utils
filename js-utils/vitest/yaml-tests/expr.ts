@@ -62,8 +62,16 @@ export type Expr =
   | ExprFactory
   | ExprFrom;
 
-/** Where an expression is: in `fixtures`, `defaults` or `lazy`, or in a step after the steps with these ids. */
-export type Scope = "fixtures" | "defaults" | "lazy" | ReadonlySet<string>;
+/**
+ * Where an expression is: in `fixtures`, the file's `defaults`, `defaults.calls`
+ * or `lazy`, or in a step after the steps with these ids.
+ */
+export type Scope =
+  | "fixtures"
+  | "defaults"
+  | "calls"
+  | "lazy"
+  | ReadonlySet<string>;
 
 /** What parsing shares: the document's reader and where module refs go. */
 export interface ParseContext {
@@ -164,6 +172,12 @@ function parseFrom(
   if (scope === "fixtures") {
     return reader.fail(location, `${FROM} doesn't work in fixtures`);
   }
+  if (scope === "defaults") {
+    return reader.fail(
+      location,
+      `${FROM} doesn't work in the file's defaults, which lazy steps get too; use defaults.calls`,
+    );
+  }
   const [id, ...path] = node.value.split(".");
   if (typeof scope !== "string" && scope.has(id)) {
     return { kind: "from", id, path, location };
@@ -176,7 +190,7 @@ function parseFrom(
     location,
     scope === "lazy"
       ? `no lazy step above has id ${id}`
-      : scope === "defaults"
+      : scope === "calls"
         ? `no lazy step has id ${id}`
         : `no earlier step or lazy step has id ${id}`,
   );

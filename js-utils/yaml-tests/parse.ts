@@ -1,41 +1,30 @@
 import { isMap, isScalar, LineCounter, parseDocument, type Node } from "yaml";
 import {
+  ID,
+  INPUT,
   parseExpr,
   parseFixtures,
+  parseInput,
   type Expr,
+  type ExprCall,
   type ModuleRef,
   type ParseContext,
+  type ParsedInput,
   type Scope,
 } from "./expr.js";
 import {
-  factoryTag,
-  fixtureTag,
+  CALL,
+  callTag,
+  FROM,
   fromTag,
   TreeReader,
   YamlTestsError,
   type Location,
 } from "./tree.js";
 
-export type { ModuleRef } from "./expr.js";
+export type { ModuleRef, ParsedInput } from "./expr.js";
 export type { Location } from "./tree.js";
 export { YamlTestsError } from "./tree.js";
-
-/**
- * What a step calls, and with what: `args: x` is `params: { args: x }`. The
- * runtime merges each into the file's defaults.
- */
-export interface ParsedInput {
-  call?: ModuleRef;
-  params?: Expr;
-  /** The lazy steps it refers to itself. */
-  lazy: Array<string>;
-  location: Location;
-}
-
-/** A step a test runs the first time one of its steps uses its output. */
-export interface ParsedLazy extends ParsedInput {
-  id: string;
-}
 
 export interface ParsedStep extends ParsedInput {
   id?: string;
@@ -68,9 +57,8 @@ export interface ParsedDefaults extends ParsedInput {
 }
 
 export interface ParsedFile {
+  /** In the file's order, so each can use the ones above it. */
   fixtures: Map<string, Expr>;
-  /** In the file's order, so each one's needs come before it. */
-  lazy: Map<string, ParsedLazy>;
   defaults: ParsedDefaults;
   tests: Array<ParsedTest>;
   /** Every module the file references, in first-use order. */
@@ -80,14 +68,8 @@ export interface ParsedFile {
 const FILE = {
   env: "unknown?",
   fixtures: "unknown?",
-  lazy: "unknown?",
   defaults: "unknown?",
   tests: "unknown",
-} as const;
-const INPUT = {
-  call: "string?",
-  args: "unknown?",
-  params: "unknown?",
 } as const;
 const DEFAULTS = { ...INPUT, calls: "unknown?" } as const;
 const CALL_DEFAULTS = { args: "unknown?", params: "unknown?" } as const;
@@ -113,10 +95,24 @@ export function parseYamlTests(source: string, file: string): ParsedFile {
   const doc = parseDocument(source, {
     merge: true,
     lineCounter,
-    customTags: [fixtureTag, factoryTag, fromTag],
+    customTags: [callTag, fromTag],
   });
   if (doc.errors.length > 0) {
     throw new YamlTestsError(`${file}: ${doc.errors[0].message}`);
+  }
+  const unknownTag = doc.warnings.find(
+    ({ code }) => code === "TAG_RESOLVE_FAILED",
+  );
+  if (unknownTag) {
+    const [{ line, col } = { line: 0, col: 0 }] = unknownTag.linePos ?? [];
+    const tag = /Unresolved tag: (\S+)/.exec(unknownTag.message)?.[1];
+    const message =
+      tag === CALL
+        ? `${CALL} takes a step: call, and args or params`
+        : tag === FROM
+          ? `${FROM} takes a step id or fixture name`
+          : `unknown tag ${tag}; YAML tests take ${CALL} and ${FROM}`;
+    throw new YamlTestsError(`${file}:${line}:${col}: ${message}`);
   }
   if (!doc.contents) throw new YamlTestsError(`${file}: the file is empty`);
 
@@ -130,20 +126,16 @@ export function parseYamlTests(source: string, file: string): ParsedFile {
       modules.add(parsed.module);
       return parsed;
     },
-    lazy: new Set(),
+    fixtures: new Set(),
     used: new Set(),
   };
 
   const fixtures = root.fixtures
     ? parseFixtures(ctx, root.fixtures)
     : new Map<string, Expr>();
-  const lazy = root.lazy
-    ? parseLazy(ctx, root.lazy)
-    : new Map<string, ParsedLazy>();
-  ctx.lazy = new Set(lazy.keys());
   const defaults: ParsedDefaults = root.defaults
     ? parseDefaults(ctx, root.defaults)
-    : { location: reader.locate(doc.contents), lazy: [], calls: new Map() };
+    : { location: reader.locate(doc.contents), uses: [], calls: new Map() };
   const env = parseEnv(ctx, root.env);
   const tests = reader.expectList(root.tests, "tests");
   if (tests.items.length === 0) {
@@ -151,52 +143,50 @@ export function parseYamlTests(source: string, file: string): ParsedFile {
   }
   const parsed = tests.items.map((test) => parseTest(ctx, test, env));
 
-  // A lazy step only uses the ones above it, so none waits on itself.
+  // A fixture only uses the ones above it, so none waits on itself.
   const above = new Set<string>();
-  for (const step of lazy.values()) {
-    const call = step.call ?? defaults.call;
-    const missing = (call && defaults.calls.get(refKey(call)))?.lazy.find(
-      (id) => !above.has(id),
-    );
-    if (missing !== undefined) {
-      reader.fail(
-        step.location,
-        `lazy step ${step.id} uses ${missing} through defaults, which isn't above it`,
-      );
+  const fixtureCalls: Array<ExprCall> = [];
+  for (const [name, expr] of fixtures) {
+    for (const call of callsIn(expr)) {
+      fixtureCalls.push(call);
+      const missing = defaults.calls
+        .get(refKey(call.step.call))
+        ?.uses.find((id) => !above.has(id));
+      if (missing !== undefined) {
+        reader.fail(
+          call.location,
+          `fixture ${name} uses ${missing} through defaults.calls, which isn't above it`,
+        );
+      }
     }
-    above.add(step.id);
+    above.add(name);
   }
 
-  const called = new Set(
-    [...parsed.flatMap(({ steps }) => steps), ...lazy.values()].flatMap(
-      ({ call = defaults.call }) => (call ? [refKey(call)] : []),
+  const called = new Set([
+    ...parsed.flatMap(({ steps }) =>
+      steps.flatMap(({ call = defaults.call }) => (call ? [refKey(call)] : [])),
     ),
-  );
+    ...fixtureCalls.map(({ step }) => refKey(step.call)),
+  ]);
   for (const [key, { location }] of defaults.calls) {
     if (!called.has(key)) reader.fail(location, `no step calls ${key}`);
   }
 
-  return { fixtures, lazy, defaults, tests: parsed, modules: [...modules] };
+  return { fixtures, defaults, tests: parsed, modules: [...modules] };
 }
 
-/** Each lazy step, parsed where only the ones above it are in scope. */
-function parseLazy(ctx: ParseContext, node: Node): Map<string, ParsedLazy> {
-  const { reader } = ctx;
-  const lazy = new Map<string, ParsedLazy>();
-  for (const [id, value] of reader.expectMap(node, "lazy").entries) {
-    const what = `lazy step ${id}`;
-    if (!/^[A-Za-z_][\w-]*$/.test(id)) {
-      reader.fail(
-        reader.locate(value),
-        "a lazy step id is letters, digits, _ and -",
-      );
-    }
-    reader.expectShape(value, what, INPUT, { strict: true });
-    ctx.lazy = new Set(lazy.keys());
-    const input = parseInput(ctx, value, "lazy", what);
-    lazy.set(id, { ...input, id });
+/** The `!call`s in `expr`, outermost first. */
+function callsIn(expr: Expr): Array<ExprCall> {
+  switch (expr.kind) {
+    case "call":
+      return [expr, ...(expr.step.params ? callsIn(expr.step.params) : [])];
+    case "map":
+      return [...expr.entries.values()].flatMap(callsIn);
+    case "array":
+      return expr.items.flatMap(callsIn);
+    default:
+      return [];
   }
-  return lazy;
 }
 
 function parseDefaults(ctx: ParseContext, node: Node): ParsedDefaults {
@@ -248,8 +238,8 @@ function parseTest(
     if (ids.has(parsed.id)) {
       reader.fail(parsed.location, `two steps have id ${parsed.id}`);
     }
-    if (ctx.lazy.has(parsed.id)) {
-      reader.fail(parsed.location, `a lazy step has id ${parsed.id} too`);
+    if (ctx.fixtures.has(parsed.id)) {
+      reader.fail(parsed.location, `a fixture has name ${parsed.id} too`);
     }
     ids.add(parsed.id);
     return parsed;
@@ -268,55 +258,13 @@ function parseStep(ctx: ParseContext, node: Node, scope: Scope): ParsedStep {
   const { reader } = ctx;
   const fields = reader.expectShape(node, "a step", STEP, { strict: true });
   const location = reader.locate(node);
-  if (fields.id !== undefined && !/^[A-Za-z_][\w-]*$/.test(fields.id)) {
+  if (fields.id !== undefined && !ID.test(fields.id)) {
     reader.fail(location, "a step id is letters, digits, _ and -");
   }
-  const [step, lazy] = collecting(ctx, () => ({
+  return {
     ...parseInput(ctx, node, scope, "a step"),
     id: fields.id,
     expect: fields.expect && parseExpect(ctx, fields.expect, scope),
-  }));
-  return { ...step, lazy };
-}
-
-/** `parse`'s result, and the lazy steps it refers to. */
-function collecting<T>(ctx: ParseContext, parse: () => T): [T, Array<string>] {
-  const outer = ctx.used;
-  const used = new Set<string>();
-  ctx.used = used;
-  try {
-    return [parse(), [...used]];
-  } finally {
-    for (const id of used) outer.add(id);
-    ctx.used = outer;
-  }
-}
-
-function parseInput(
-  ctx: ParseContext,
-  node: Node,
-  scope: Scope,
-  what: string,
-): ParsedInput {
-  const { reader } = ctx;
-  const fields = reader.expectShape(node, what, INPUT);
-  const location = reader.locate(node);
-  if (fields.args && fields.params) {
-    reader.fail(location, `${what} sets both args and params`);
-  }
-
-  const [params, lazy] = collecting(ctx, (): Expr | undefined => {
-    if (!fields.args)
-      return fields.params && parseExpr(ctx, fields.params, scope);
-    const args = parseExpr(ctx, fields.args, scope);
-    const entries = new Map([["args", args]]);
-    return { kind: "map", entries, location: args.location };
-  });
-  return {
-    call: fields.call === undefined ? undefined : ctx.ref(fields.call),
-    params,
-    lazy,
-    location,
   };
 }
 

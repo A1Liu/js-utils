@@ -12,7 +12,7 @@ tests:
                 at divide (/t/math.ts:6:22)
                 at run (/lib/runtime.ts:10:1)
                 at runTest (/lib/runtime.ts:20:1)
-          - !fixture frame
+          - !from frame
           - [/lib/runtime.ts]
         expect:
           equal: |-
@@ -29,7 +29,7 @@ tests:
           - |-
             Error: boom
                 at run (file:///lib/runtime.js:1:1)
-          - !fixture frame
+          - !from frame
           - ["file:///lib/runtime.js"]
         expect:
           equal: |-
@@ -43,7 +43,7 @@ tests:
           - |-
             Error: boom
                 at divide (/t/math.ts:6:22)
-          - !fixture frame
+          - !from frame
           - [/lib/runtime.ts]
         expect:
           equal: |-

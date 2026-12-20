@@ -1,10 +1,10 @@
 // Steps over the reconciler, its store and the mock API.
 
-import type { Step } from "@a1liu/js-utils/vitest/yaml-tests";
+import type { Step } from "@a1liu/js-utils/yaml-tests";
 import {
   connect,
   type PostgresConnection,
-} from "@a1liu/js-utils/vitest/yaml-tests/postgres";
+} from "@a1liu/js-utils/yaml-tests/postgres";
 import type pg from "pg";
 import type { TestContext } from "vitest";
 import { type Call, MockApi, type Response } from "./api.js";

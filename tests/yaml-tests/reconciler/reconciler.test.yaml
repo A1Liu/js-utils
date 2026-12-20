@@ -12,19 +12,19 @@ lazy:
   api: { call: ./steps.ts#api }
 defaults:
   calls:
-    "@a1liu/js-utils/vitest/yaml-tests/postgres#seed":
+    "@a1liu/js-utils/yaml-tests/postgres#seed":
       params: { db: !fixture db }
     ./steps.ts#respond: { params: { api: !from api } }
     ./steps.ts#reconcile:
       params:
         { db: !fixture db, api: !from api, checkpoint: 2025-06-01T00:00:00Z }
     ./steps.ts#calls: { params: { api: !from api } }
-    "@a1liu/js-utils/vitest/yaml-tests/postgres#rows":
+    "@a1liu/js-utils/yaml-tests/postgres#rows":
       params: { db: !fixture db, table: bridges }
 tests:
   - name: creates users newest first
     steps:
-      - call: &seed "@a1liu/js-utils/vitest/yaml-tests/postgres#seed"
+      - call: &seed "@a1liu/js-utils/yaml-tests/postgres#seed"
         params:
           tables:
             chapters: [!fixture chapter]
@@ -54,7 +54,7 @@ tests:
                 path: /users/1002,
                 body: { add_chapter_ids: [42] },
               }
-      - call: &rows "@a1liu/js-utils/vitest/yaml-tests/postgres#rows"
+      - call: &rows "@a1liu/js-utils/yaml-tests/postgres#rows"
         params:
           rows:
             - { user_id: 2, remote_id: 1001, status: ok }

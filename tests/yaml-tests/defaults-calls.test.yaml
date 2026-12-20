@@ -1,5 +1,6 @@
 defaults:
-  params: { a: 1, b: 1, c: 1 }
+  tests:
+    params: { a: 1, b: 1, c: 1 }
   calls:
     ./runner.ts#capture: { params: { b: 2, c: 2 } }
 tests:

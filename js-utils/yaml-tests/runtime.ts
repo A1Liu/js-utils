@@ -9,7 +9,7 @@ import {
   type Location,
   type ModuleRef,
   refKey,
-  type ParsedDefaults,
+  type ParsedInput,
   type ParsedFile,
   type ParsedStep,
   type ParsedTest,
@@ -55,9 +55,15 @@ export async function runTest(
   };
   const execute = async (
     step: ParsedStep,
-    stepDefaults = defaults,
+    testDefaults = defaults.tests,
   ): Promise<unknown> => {
-    const invoke = await prepare(step, stepDefaults, env, modules, test);
+    const invoke = await prepare(
+      step,
+      [testDefaults, defaults.calls],
+      env,
+      modules,
+      test,
+    );
     const checks: Checks = [];
     for (const kind of ["equal", "match"] as const) {
       const expr = step.expect?.[kind];
@@ -65,15 +71,13 @@ export async function runTest(
     }
     return runStep(file, step, invoke, checks, test, disposeLater);
   };
-  // A fixture's `!call` gets its call's defaults, but not the file's, so
-  // `defaults: { params: { db: !from db } }` can't hand `db` to itself.
-  const callDefaults: ParsedDefaults = {
-    calls: defaults.calls,
-    uses: [],
-    location: defaults.location,
-  };
+  // A fixture's `!call` gets its call's defaults, but not `defaults.tests`,
+  // so `tests: { params: { db: !from db } }` can't hand `db` to itself.
   const env = environment(file, fixtures, ({ step }) =>
-    execute({ ...step, id: "call" }, callDefaults),
+    execute(
+      { ...step, id: "call" },
+      { uses: [], location: defaults.tests.location },
+    ),
   );
 
   const errors: Array<unknown> = [];
@@ -102,22 +106,22 @@ export async function runTest(
 }
 
 /**
- * The step's call, with its params merged into the file's defaults, then its
- * call's: a function gets `args` spread, and a `Step` gets the context and
- * every param.
+ * The step's call, with its params merged into `testDefaults`, then its
+ * call's defaults: a function gets `args` spread, and a `Step` gets the
+ * context and every param.
  */
 async function prepare(
   step: ParsedStep,
-  defaults: ParsedDefaults,
+  [testDefaults, calls]: [ParsedInput, ParsedFile["defaults"]["calls"]],
   env: Env,
   modules: Modules,
   test: TestContext,
 ): Promise<() => unknown> {
   const { file } = env;
-  const ref = step.call ?? defaults.call;
-  const callDefaults = ref && defaults.calls.get(refKey(ref));
+  const ref = step.call ?? testDefaults.call;
+  const callDefaults = ref && calls.get(refKey(ref));
   const sources: Array<{ expr: Expr; params: Record<string, unknown> }> = [];
-  for (const input of [defaults, callDefaults, step]) {
+  for (const input of [testDefaults, callDefaults, step]) {
     const expr = input?.params;
     if (!expr) continue;
     const params = await evaluate(expr, env);

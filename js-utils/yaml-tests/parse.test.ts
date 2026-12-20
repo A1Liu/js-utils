@@ -56,8 +56,9 @@ tests:
   it("keeps defaults apart from steps, for the runtime to merge", () => {
     const { defaults, tests } = parse(`
 defaults:
-  call: ./m.ts#f
-  params: { a: 1 }
+  tests:
+    call: ./m.ts#f
+    params: { a: 1 }
 tests:
   - name: t
     steps:
@@ -67,7 +68,7 @@ tests:
 `);
     const [first, second] = tests[0].steps;
 
-    expect(defaults).toMatchObject({
+    expect(defaults.tests).toMatchObject({
       call: { module: "./m.ts", export: "f" },
       params: { kind: "map" },
     });
@@ -217,8 +218,18 @@ tests:
     ],
     [
       "defaults with args and params",
-      `defaults: { args: [], params: {} }\ntests: [{ name: a, steps: [${step}] }]`,
-      /defaults sets both args and params/,
+      `defaults: { tests: { args: [], params: {} } }\ntests: [{ name: a, steps: [${step}] }]`,
+      /defaults.tests sets both args and params/,
+    ],
+    [
+      "a call in defaults, outside tests",
+      `defaults: { call: ./m.ts }\ntests: [{ name: a, steps: [${step}] }]`,
+      /defaults doesn't take call/,
+    ],
+    [
+      "a misspelled key in defaults.tests",
+      `defaults: { tests: { cal: ./m.ts } }\ntests: [{ name: a, steps: [${step}] }]`,
+      /defaults.tests doesn't take cal/,
     ],
     [
       "a misspelled key in defaults",
@@ -247,7 +258,7 @@ tests:
     ],
     [
       "a step output in defaults",
-      `defaults: { params: { a: !from s } }\ntests: [{ name: a, steps: [${step}] }]`,
+      `defaults: { tests: { params: { a: !from s } } }\ntests: [{ name: a, steps: [${step}] }]`,
       /no fixture has name s/,
     ],
     [

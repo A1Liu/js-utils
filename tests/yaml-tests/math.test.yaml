@@ -1,5 +1,6 @@
 defaults:
-  call: ./math.ts#add
+  tests:
+    call: ./math.ts#add
 tests:
   - name: adds two numbers
     steps:

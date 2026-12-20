@@ -1,7 +1,8 @@
 env:
   DATABASE_URL: ""
 defaults:
-  call: &query "@a1liu/js-utils/yaml-tests/postgres#query"
+  tests:
+    call: &query "@a1liu/js-utils/yaml-tests/postgres#query"
 tests:
   - name: connects to nothing
     steps:

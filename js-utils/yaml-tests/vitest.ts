@@ -17,6 +17,8 @@
 //       args: [test]
 //   defaults:                    # merged into each step's call and params
 //     call: ./math.ts#add
+//     calls:                     # then into the params of the steps calling each
+//       ./rows.ts#rows: { params: { db: !fixture db } }
 //   tests:
 //     - name: adds
 //       steps:
@@ -24,7 +26,7 @@
 //           args: [1, !fixture big]
 //           expect: { equal: 1000001 }   # also `match:`, `throws:`, `passes:`
 //         - call: ./rows.ts#rows # a `Step` export gets `run(context, params)`
-//           params: { db: !fixture db, rows: [!from sum] }
+//           params: { rows: [!from sum] }
 //         - args: [0.1, 0.2]     # a known bug: passes until `expect` holds
 //           expect: { todo: true, equal: 0.3 }
 //

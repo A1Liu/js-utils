@@ -1,5 +1,5 @@
-import type { Step } from "@a1liu/js-utils/vitest/yaml-tests";
-import type { PostgresConnection } from "@a1liu/js-utils/vitest/yaml-tests/postgres";
+import type { Step } from "@a1liu/js-utils/yaml-tests";
+import type { PostgresConnection } from "@a1liu/js-utils/yaml-tests/postgres";
 import type { TestContext } from "vitest";
 
 let remembered: string | undefined;

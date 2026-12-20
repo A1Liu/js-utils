@@ -1,0 +1,2 @@
+defaults: { calls: { ./m.ts: {}, ./m.ts#default: {} } }
+tests: [{ name: a, steps: [{ call: ./m.ts }] }]

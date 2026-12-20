@@ -55,6 +55,31 @@ tests:
                 location: "9:15"
               location: "8:9"
 
+  - name: keys a call's defaults by module#export
+    steps:
+      - id: parsed
+        params: { file: cases/defaults-calls.yaml }
+      - call: ./harness.ts#value
+        args: [!from parsed.defaults.calls]
+        expect:
+          equal:
+            ./m.ts#default:
+              params:
+                kind: map
+                entries:
+                  args:
+                    kind: array
+                    items: [{ kind: value, value: 1, location: "3:22" }]
+                    location: "3:21"
+                location: "3:21"
+              location: "3:13"
+            ./m.ts#g:
+              params:
+                kind: map
+                entries: { a: { kind: value, value: 1, location: "4:30" } }
+                location: "4:25"
+              location: "4:15"
+
   - name: parses expectations
     steps:
       - id: parsed
@@ -121,6 +146,11 @@ tests:
         expect:
           equal:
             defaults-args-and-params.yaml: "1:11: defaults sets both args and params"
+            defaults-call-in-call.yaml: "1:38: the defaults for ./m.ts doesn't take call"
+            defaults-call-not-called.yaml: "1:32: no step calls ./m.ts#g"
+            defaults-call-step-output.yaml: "1:51: !from only works in a test's steps"
+            defaults-call-twice.yaml: "1:50: two defaults for ./m.ts#default"
+            defaults-misspelled-key.yaml: "1:19: defaults doesn't take cals"
             defaults-step-output.yaml: "1:32: !from only works in a test's steps"
             env-number.yaml: "1:11: env values are strings or null; quote it"
             no-tests.yaml: "1:8: tests must not be empty"

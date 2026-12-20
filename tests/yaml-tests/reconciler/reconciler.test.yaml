@@ -1,4 +1,4 @@
-concurrency: { max: 3 }
+concurrent: true
 fixtures:
   chapter: { id: 42, enabled: true }
   bridged:

@@ -1,4 +1,4 @@
-import type { Step } from "../../types.js";
+import type { Step } from "@a1liu/js-utils/vitest/yaml-tests";
 import { currentContext, record } from "../harness.js";
 
 export { record };

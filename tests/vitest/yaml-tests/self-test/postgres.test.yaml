@@ -2,7 +2,7 @@ tests:
   - name: connects to nothing without DATABASE_URL
     env: { DATABASE_URL: "" }
     steps:
-      - call: ../postgres.ts#connect
+      - call: "@a1liu/js-utils/vitest/yaml-tests/postgres#connect"
         expect: { equal: null }
 
   - name: skips a step without a connection, or fails when asked

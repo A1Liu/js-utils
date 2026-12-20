@@ -1,14 +1,17 @@
 // Steps the runner's own `*.test.yaml` suites call on YAML files under test,
 // with paths relative to the suite. Each returns plain data with no undefined
-// fields, so `equal` can check it whole. Not built or exported.
+// fields, so `equal` can check it whole.
 
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { expect, type TestContext } from "vitest";
 import { z } from "zod";
-import { parseYamlTests, YamlTestsError } from "../parse.js";
-import { runTest } from "../runtime.js";
-import type { Step } from "../types.js";
+import {
+  parseYamlTests,
+  runTest,
+  YamlTestsError,
+} from "@a1liu/js-utils/vitest/yaml-tests/_internal";
+import type { Step } from "@a1liu/js-utils/vitest/yaml-tests";
 
 const File = z.object({ file: z.string() }).strict();
 const Folder = z.object({ folder: z.string() }).strict();

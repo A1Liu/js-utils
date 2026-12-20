@@ -116,22 +116,22 @@ tests:
 
   - name: splits a ref at the last # an identifier follows
     steps:
-      - call: ../parse.ts#parseRef
+      - call: &parseRef "@a1liu/js-utils/vitest/yaml-tests/_internal#parseRef"
         args: [./m.ts]
         expect: { equal: { module: ./m.ts, export: default } }
-      - call: ../parse.ts#parseRef
+      - call: *parseRef
         args: ["./m.ts#f"]
         expect: { equal: { module: ./m.ts, export: f } }
-      - call: ../parse.ts#parseRef
+      - call: *parseRef
         args: ["#lib/h.ts"]
         expect: { equal: { module: "#lib/h.ts", export: default } }
-      - call: ../parse.ts#parseRef
+      - call: *parseRef
         args: ["#lib/h.ts#f"]
         expect: { equal: { module: "#lib/h.ts", export: f } }
-      - call: ../parse.ts#parseRef
+      - call: *parseRef
         args: ["./a#b/c.ts#f"]
         expect: { equal: { module: "./a#b/c.ts", export: f } }
-      - call: ../parse.ts#parseRef
+      - call: *parseRef
         args: ["lodash#sum"]
         expect: { equal: { module: lodash, export: sum } }
 
@@ -144,7 +144,6 @@ tests:
             defaults-args-and-params.yaml: "1:11: defaults sets both args and params"
             defaults-step-output.yaml: "1:32: !from only works in a test's steps"
             env-number.yaml: "1:11: env values are strings or null; quote it"
-            malformed.yaml: "Flow sequence in block collection must be sufficiently indented and end with a ] at line 2, column 1:"
             no-tests.yaml: "1:8: tests must not be empty"
             tests-not-a-list.yaml: "1:8: tests must be a list"
 

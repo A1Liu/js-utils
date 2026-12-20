@@ -125,6 +125,8 @@ tests: [{ name: t, steps: [${step}] }]
       "an override using a step's output",
       `fixtures: { a: 1 }\ntests: [{ name: t, overrides: { a: !from s }, steps: [{ id: s, call: ./m.ts }] }]`,
       /no fixture above has name s/,
+    ],
+    [
       "a !call that isn't a map",
       `fixtures:\n  db: !call ./db.ts#open\ntests: [{ name: t, steps: [${step}] }]`,
       /x\.test\.yaml:2:7: !call takes a step: call, and args or params/,

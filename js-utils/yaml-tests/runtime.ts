@@ -170,7 +170,24 @@ async function prepare(
     return () => target(...args);
   }
   if (typeof (target as Partial<Step> | undefined)?.run === "function") {
-    return () => (target as Step).run(test, params);
+    const { params: schema } = target as Step;
+    if (!schema) return () => (target as Step).run(test, params);
+    const parsed = schema.safeParse(params);
+    if (parsed.success) return () => (target as Step).run(test, parsed.data);
+
+    const [issue] = parsed.error.issues;
+    const unknown = issue.code === "unrecognized_keys";
+    // Where the problem is: the param it's in, or the unknown key itself.
+    const path = unknown ? [...issue.path, issue.keys?.[0]] : issue.path;
+    const [key] = path;
+    const where =
+      typeof key === "string" && Object.hasOwn(params, key)
+        ? locate(key)
+        : step.location;
+    const message = unknown
+      ? `${name} doesn't take ${path.join(".")}`
+      : `${name}: ${path.length > 0 ? `${path.join(".")}: ` : ""}${issue.message}`;
+    return fail(file, "params", where, message);
   }
   return fail(
     file,

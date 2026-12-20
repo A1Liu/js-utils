@@ -338,7 +338,7 @@ tests:
     [
       "a concurrent file with env",
       "concurrency: { max: 2 }\nenv: { A: a }\ntests: [{ name: a, steps: [{ call: ./m.ts }] }]",
-      /tests that run at once can't set env/,
+      /x\.test\.yaml:2:6: tests that run at once can't set env/,
     ],
     [
       "a max of 0",

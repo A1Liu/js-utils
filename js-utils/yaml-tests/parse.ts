@@ -208,7 +208,7 @@ export function parseYamlTests(source: string, file: string): ParsedFile {
   const withEnv = parsed.find(({ env }) => Object.keys(env).length > 0);
   if (concurrency > 1 && withEnv) {
     reader.fail(
-      withEnv.location,
+      Object.keys(env).length > 0 ? reader.locate(root.env!) : withEnv.location,
       "tests that run at once can't set env; set concurrency.max to 1",
     );
   }

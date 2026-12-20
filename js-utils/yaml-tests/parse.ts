@@ -34,6 +34,8 @@ export interface ParsedStep extends ParsedInput {
 export interface ParsedExpect {
   equal?: Expr;
   match?: Expr;
+  /** The same items as a list, in any order, each as many times. */
+  arrayEqualsUnordered?: Expr;
   throws?: ExpectedThrow;
   /** The call must return, and nothing else is checked. */
   passes?: true;
@@ -89,7 +91,13 @@ const TEST = {
   only: "boolean?",
 } as const;
 const MODES = ["skip", "only"] as const;
-const EXPECTATIONS = ["equal", "match", "throws", "passes"];
+const EXPECTATIONS = [
+  "equal",
+  "match",
+  "arrayEqualsUnordered",
+  "throws",
+  "passes",
+];
 const THROWS = { message: "string?", name: "string?" } as const;
 const ENV_VALUE = "env values are strings or null; quote it";
 
@@ -330,7 +338,7 @@ function parseExpect(
   if (keys.length === 0 || keys.some((key) => !EXPECTATIONS.includes(key))) {
     return reader.fail(
       location,
-      "expect takes equal, match, throws and passes",
+      "expect takes equal, match, arrayEqualsUnordered, throws and passes",
     );
   }
   const throws = entries.get("throws");
@@ -339,7 +347,10 @@ function parseExpect(
   }
   const passes = entries.get("passes");
   if (passes && keys.length > 1) {
-    return reader.fail(location, "passes can't go with equal or match");
+    return reader.fail(
+      location,
+      "passes can't go with equal, match or arrayEqualsUnordered",
+    );
   }
   if (passes && !reader.expectBoolean(passes, "passes")) {
     return reader.fail(
@@ -355,6 +366,7 @@ function parseExpect(
   return {
     equal: expr("equal"),
     match: expr("match"),
+    arrayEqualsUnordered: expr("arrayEqualsUnordered"),
     throws: throws && parseThrows(ctx, throws),
     passes: passes && true,
     todo: todo && parseTodo(ctx, todo),

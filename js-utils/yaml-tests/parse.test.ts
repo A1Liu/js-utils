@@ -263,12 +263,12 @@ tests:
     [
       "an empty expect",
       "tests: [{ name: a, steps: [{ call: ./m.ts, expect: {} }] }]",
-      /expect takes equal, match, throws and passes/,
+      /expect takes equal, match, arrayEqualsUnordered, throws and passes/,
     ],
     [
       "a misspelled expectation",
       "tests: [{ name: a, steps: [{ call: ./m.ts, expect: { equals: 1 } }] }]",
-      /expect takes equal, match, throws and passes/,
+      /expect takes equal, match, arrayEqualsUnordered, throws and passes/,
     ],
     [
       "a throw and a value in one expect",
@@ -338,7 +338,7 @@ tests:
     [
       "todo without an expectation",
       "tests: [{ name: a, steps: [{ call: ./m.ts, expect: { todo: true } }] }]",
-      /expect takes equal, match, throws and passes/,
+      /expect takes equal, match, arrayEqualsUnordered, throws and passes/,
     ],
     [
       "todo in throws",
@@ -348,7 +348,7 @@ tests:
     [
       "passes with a value check",
       "tests: [{ name: a, steps: [{ call: ./m.ts, expect: { passes: true, equal: 1 } }] }]",
-      /passes can't go with equal or match/,
+      /passes can't go with equal, match or arrayEqualsUnordered/,
     ],
     [
       "passes with throws",

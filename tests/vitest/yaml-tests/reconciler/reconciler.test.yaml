@@ -8,25 +8,28 @@ fixtures:
     status: ok
   ada: &ada { id: 1, email: ada@example.org, updated_at: 2025-02-01T00:00:00Z }
   bo: { id: 2, email: bo@example.org, updated_at: 2025-03-01T00:00:00Z }
+lazy:
+  api: { call: ./steps.ts#api }
 defaults:
   calls:
-    ./steps.ts#seed: { params: { db: !fixture db } }
+    "@a1liu/js-utils/vitest/yaml-tests/postgres#seed":
+      params: { db: !fixture db }
+    ./steps.ts#respond: { params: { api: !from api } }
     ./steps.ts#reconcile:
-      params: { db: !fixture db, checkpoint: 2025-06-01T00:00:00Z }
+      params:
+        { db: !fixture db, api: !from api, checkpoint: 2025-06-01T00:00:00Z }
+    ./steps.ts#calls: { params: { api: !from api } }
     "@a1liu/js-utils/vitest/yaml-tests/postgres#rows":
       params: { db: !fixture db, table: bridges }
 tests:
   - name: creates users newest first
     steps:
-      - call: ./steps.ts#seed
+      - call: &seed "@a1liu/js-utils/vitest/yaml-tests/postgres#seed"
         params:
           tables:
             chapters: [!fixture chapter]
             users: [!fixture ada, !fixture bo]
-      - id: api
-        call: ./steps.ts#api
       - call: ./steps.ts#reconcile
-        params: { api: !from api }
         expect:
           match:
             considered: 2
@@ -34,7 +37,6 @@ tests:
             oldestUpdatedAt: 2025-02-01T00:00:00.000Z
       - call: ./steps.ts#calls
         params:
-          api: !from api
           calls:
             - method: POST
               path: /users
@@ -52,7 +54,7 @@ tests:
                 path: /users/1002,
                 body: { add_chapter_ids: [42] },
               }
-      - call: "@a1liu/js-utils/vitest/yaml-tests/postgres#rows"
+      - call: &rows "@a1liu/js-utils/vitest/yaml-tests/postgres#rows"
         params:
           rows:
             - { user_id: 2, remote_id: 1001, status: ok }
@@ -60,7 +62,7 @@ tests:
 
   - name: adds every enabled chapter, in any order
     steps:
-      - call: ./steps.ts#seed
+      - call: *seed
         params:
           tables:
             chapters:
@@ -69,14 +71,10 @@ tests:
               - { id: 44, enabled: false }
             bridges: [!fixture bridged]
             users: [!fixture ada]
-      - id: api
-        call: ./steps.ts#api
       - call: ./steps.ts#reconcile
-        params: { api: !from api }
         expect: { match: { considered: 1, ok: 1 } }
       - call: ./steps.ts#calls
         params:
-          api: !from api
           unordered: true
           calls:
             - { method: PUT, path: /users/555, body: { add_chapter_ids: [43] } }
@@ -84,7 +82,7 @@ tests:
 
   - name: retries a 500 and records a 422
     steps:
-      - call: ./steps.ts#seed
+      - call: *seed
         params:
           tables:
             chapters: [!fixture chapter]
@@ -92,8 +90,7 @@ tests:
             users:
               - { <<: *ada, updated_at: 2025-04-01T00:00:00Z }
               - !fixture bo
-      - id: api
-        call: ./steps.ts#api
+      - call: ./steps.ts#respond
         params:
           responses:
             - { method: PUT, path: /users/555, status: 500 }
@@ -102,18 +99,16 @@ tests:
               status: 422
               body: { error: email invalid }
       - call: ./steps.ts#reconcile
-        params: { api: !from api }
         expect: { match: { considered: 2, ok: 1, failed: 1 } }
       - call: ./steps.ts#calls
         params:
-          api: !from api
           calls:
             - { method: PUT, path: /users/555, body: { add_chapter_ids: [42] } }
             - { method: PUT, path: /users/555, body: { add_chapter_ids: [42] } }
             - method: POST
               path: /users
               body: { email: bo@example.org, chapter_id: 1 }
-      - call: "@a1liu/js-utils/vitest/yaml-tests/postgres#rows"
+      - call: *rows
         params:
           rows:
             - { user_id: 1, remote_id: 555, status: ok, error: null }
@@ -124,7 +119,7 @@ tests:
 
   - name: stops at the checkpoint and the limit
     steps:
-      - call: ./steps.ts#seed
+      - call: *seed
         params:
           tables:
             users:
@@ -135,15 +130,12 @@ tests:
                   email: cy@example.org,
                   updated_at: 2025-07-01T00:00:00Z,
                 }
-      - id: api
-        call: ./steps.ts#api
       - call: ./steps.ts#reconcile
-        params: { api: !from api, limit: 1 }
+        params: { limit: 1 }
         expect:
           match: { considered: 1, oldestUpdatedAt: 2025-03-01T00:00:00.000Z }
       - call: ./steps.ts#calls
         params:
-          api: !from api
           calls:
             - method: POST
               path: /users
@@ -151,32 +143,27 @@ tests:
 
   - name: refuses a root chapter of 0
     steps:
-      - id: api
-        call: ./steps.ts#api
       - call: ./steps.ts#reconcile
-        params: { api: !from api, rootChapterId: 0 }
+        params: { rootChapterId: 0 }
         expect:
           throws: { name: RangeError, message: rootChapterId must be positive }
       - call: ./steps.ts#calls
-        params: { api: !from api, calls: [] }
+        params: { calls: [] }
 
   - name: creates a user the API deleted again
     steps:
-      - call: ./steps.ts#seed
+      - call: *seed
         params:
           tables:
             chapters: [!fixture chapter]
             bridges: [!fixture bridged]
             users: [!fixture ada]
-      - id: api
-        call: ./steps.ts#api
+      - call: ./steps.ts#respond
         params:
           responses: [{ method: PUT, path: /users/555, status: 404 }]
       - call: ./steps.ts#reconcile
-        params: { api: !from api }
       - call: ./steps.ts#calls
         params:
-          api: !from api
           calls:
             - { method: PUT, path: /users/555, body: { add_chapter_ids: [42] } }
             - method: POST

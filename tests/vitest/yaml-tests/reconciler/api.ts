@@ -1,6 +1,6 @@
-// A stand-in HTTP API on a local port. It records every call, answers from
-// `responses` first, then from default routes, and fails its disposal if a
-// response went unused.
+// A stand-in HTTP API on a local port. It records every call, answers from the
+// responses it's given first, then from default routes, and fails its
+// disposal if a response went unused.
 
 import { createServer, type IncomingMessage } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -26,7 +26,7 @@ interface Answer {
 
 export class MockApi implements AsyncDisposable {
   readonly calls: Array<Call> = [];
-  private readonly rules: Array<Response & { remaining: number }>;
+  private readonly rules: Array<Response & { remaining: number }> = [];
   private lastId = 1000;
   private readonly server = createServer(async (request, response) => {
     const { status, body } = await this.answer(request).catch(
@@ -36,11 +36,11 @@ export class MockApi implements AsyncDisposable {
     response.end(JSON.stringify(body));
   });
 
-  constructor(responses: Array<Response>) {
-    this.rules = responses.map((rule) => ({
-      ...rule,
-      remaining: rule.times ?? 1,
-    }));
+  /** Answers the next matching calls with `responses`, before the routes. */
+  respond(responses: Array<Response>): void {
+    for (const rule of responses) {
+      this.rules.push({ ...rule, remaining: rule.times ?? 1 });
+    }
   }
 
   get url(): string {

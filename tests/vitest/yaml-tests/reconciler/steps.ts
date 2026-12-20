@@ -5,7 +5,7 @@ import {
   connect,
   type PostgresConnection,
 } from "@a1liu/js-utils/vitest/yaml-tests/postgres";
-import pg from "pg";
+import type pg from "pg";
 import type { TestContext } from "vitest";
 import { type Call, MockApi, type Response } from "./api.js";
 import { reconcile as run, SCHEMA } from "./reconciler.js";
@@ -22,28 +22,13 @@ function client(db: Db, { skip }: TestContext): pg.Client {
   return (db ?? skip("DATABASE_URL is not set")).client;
 }
 
-export const seed: Step<{
-  db: Db;
-  tables: Record<string, Array<Record<string, unknown>>>;
-}> = {
-  async run(context, { db, tables }) {
-    const conn = client(db, context);
-    for (const [table, rows] of Object.entries(tables)) {
-      for (const row of rows) {
-        const columns = Object.keys(row).map(pg.escapeIdentifier);
-        const values = columns.map((_, index) => `$${index + 1}`);
-        await conn.query(
-          `INSERT INTO ${pg.escapeIdentifier(table)} (${columns})
-          VALUES (${values})`,
-          Object.values(row),
-        );
-      }
-    }
-  },
-};
+/** A lazy step: the mock API, closed after the test. */
+export function api(): Promise<MockApi> {
+  return new MockApi().listen();
+}
 
-export const api: Step<{ responses?: Array<Response> }> = {
-  run: (_, { responses = [] }) => new MockApi(responses).listen(),
+export const respond: Step<{ api: MockApi; responses: Array<Response> }> = {
+  run: (_, { api, responses }) => api.respond(responses),
 };
 
 export const reconcile: Step<{

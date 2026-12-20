@@ -9,5 +9,5 @@
 /.env
 
 # Inputs whose layout the YAML tests runner is tested on
-/tests/vitest/yaml-tests/self-test/cases
-/tests/vitest/yaml-tests/self-test/rejects
+/tests/yaml-tests/self-test/cases
+/tests/yaml-tests/self-test/rejects

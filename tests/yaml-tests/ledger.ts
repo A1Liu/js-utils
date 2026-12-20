@@ -1,4 +1,4 @@
-import type { Step } from "@a1liu/js-utils/vitest/yaml-tests";
+import type { Step } from "@a1liu/js-utils/yaml-tests";
 
 interface Ledger {
   rows: Array<{ amount: number }>;

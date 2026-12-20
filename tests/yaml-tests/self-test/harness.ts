@@ -10,8 +10,8 @@ import {
   parseYamlTests,
   runTest,
   YamlTestsError,
-} from "@a1liu/js-utils/vitest/yaml-tests/_internal";
-import type { Step } from "@a1liu/js-utils/vitest/yaml-tests";
+} from "@a1liu/js-utils/yaml-tests/_internal";
+import type { Step } from "@a1liu/js-utils/yaml-tests";
 
 const File = z.object({ file: z.string() }).strict();
 const Folder = z.object({ folder: z.string() }).strict();

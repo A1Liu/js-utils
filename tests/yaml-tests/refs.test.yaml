@@ -1,32 +1,17 @@
 defaults:
   call: "@a1liu/js-utils/yaml-tests/_internal#parseRef"
 tests:
-  - name: defaults the export
+  - name: splits a ref at the last # an identifier follows
     steps:
       - args: [./m.ts]
         expect: { equal: { module: ./m.ts, export: default } }
-
-  - name: splits off the export
-    steps:
       - args: ["./m.ts#f"]
         expect: { equal: { module: ./m.ts, export: f } }
-
-  - name: keeps a subpath import
-    steps:
       - args: ["#lib/h.ts"]
         expect: { equal: { module: "#lib/h.ts", export: default } }
-
-  - name: splits a subpath import's export
-    steps:
       - args: ["#lib/h.ts#f"]
         expect: { equal: { module: "#lib/h.ts", export: f } }
-
-  - name: keeps a # in a path
-    steps:
       - args: ["./a#b/c.ts#f"]
         expect: { equal: { module: "./a#b/c.ts", export: f } }
-
-  - name: splits a package's export
-    steps:
       - args: ["lodash#sum"]
         expect: { equal: { module: lodash, export: sum } }

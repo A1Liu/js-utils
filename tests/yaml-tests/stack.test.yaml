@@ -1,0 +1,52 @@
+defaults:
+  call: "@a1liu/js-utils/yaml-tests/_internal#insertCallerFrame"
+fixtures:
+  frame: "    at equal (/t/a.test.yaml:7:9)"
+tests:
+  - name: goes above the first caller frame, below user frames
+    steps:
+      - args:
+          - |-
+            Error: boom
+              with a second message line
+                at divide (/t/math.ts:6:22)
+                at run (/lib/runtime.ts:10:1)
+                at runTest (/lib/runtime.ts:20:1)
+          - !fixture frame
+          - [/lib/runtime.ts]
+        expect:
+          equal: |-
+            Error: boom
+              with a second message line
+                at divide (/t/math.ts:6:22)
+                at equal (/t/a.test.yaml:7:9)
+                at run (/lib/runtime.ts:10:1)
+                at runTest (/lib/runtime.ts:20:1)
+
+  - name: matches callers by file URL too
+    steps:
+      - args:
+          - |-
+            Error: boom
+                at run (file:///lib/runtime.js:1:1)
+          - !fixture frame
+          - ["file:///lib/runtime.js"]
+        expect:
+          equal: |-
+            Error: boom
+                at equal (/t/a.test.yaml:7:9)
+                at run (file:///lib/runtime.js:1:1)
+
+  - name: goes at the bottom without a caller frame
+    steps:
+      - args:
+          - |-
+            Error: boom
+                at divide (/t/math.ts:6:22)
+          - !fixture frame
+          - [/lib/runtime.ts]
+        expect:
+          equal: |-
+            Error: boom
+                at divide (/t/math.ts:6:22)
+                at equal (/t/a.test.yaml:7:9)

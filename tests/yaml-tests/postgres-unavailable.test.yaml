@@ -19,6 +19,12 @@ tests:
         params: { db: null, table: items, rows: [] }
       - *unreachable
 
+  - name: skips a seed by default
+    steps:
+      - call: "@a1liu/js-utils/yaml-tests/postgres#seed"
+        params: { db: null, tables: {} }
+      - *unreachable
+
   - name: fails a query when asked
     steps:
       - params: { db: null, sql: SELECT 1, whenUnavailable: fail }

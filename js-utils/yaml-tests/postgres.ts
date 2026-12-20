@@ -7,8 +7,8 @@
 //   tests:
 //     - name: inserts
 //       steps:
-//         - call: "@a1liu/js-utils/yaml-tests/postgres#query"
-//           params: { db: !fixture db, sql: "INSERT INTO items VALUES (1, 'a')" }
+//         - call: "@a1liu/js-utils/yaml-tests/postgres#seed"
+//           params: { db: !fixture db, tables: { items: [{ id: 1, name: a }] } }
 //         - call: "@a1liu/js-utils/yaml-tests/postgres#rows"
 //           params: { db: !fixture db, table: items, rows: [{ id: 1 }] }
 
@@ -159,6 +159,59 @@ function available(
   throw new Error("DATABASE_URL is not set");
 }
 
+const SeedParams = z
+  .object({
+    db: Connection.nullable(),
+    tables: z.record(z.string(), z.array(z.record(z.string(), z.unknown()))),
+    whenUnavailable: WhenUnavailable,
+  })
+  .strict();
+
+/**
+ * Inserts each table's rows in order. A column a row leaves out takes its
+ * default, and a `json` or `jsonb` column's value goes in as JSON.
+ */
+export const seed: Step<z.input<typeof SeedParams>> = {
+  async run(context, params) {
+    const { db, tables, whenUnavailable } = SeedParams.parse(params);
+    const { client } = available(db, whenUnavailable, context);
+    for (const [table, rows] of Object.entries(tables)) {
+      const json = await jsonColumns(client, table);
+      for (const row of rows) {
+        const columns = Object.keys(row);
+        if (columns.length === 0) {
+          await client.query(`INSERT INTO ${identifier(table)} DEFAULT VALUES`);
+          continue;
+        }
+        const names = columns.map(pg.escapeIdentifier).join(", ");
+        const values = columns.map((_, index) => `$${index + 1}`).join(", ");
+        await client.query(
+          `INSERT INTO ${identifier(table)} (${names}) VALUES (${values})`,
+          columns.map((column) =>
+            json.has(column) && row[column] !== null
+              ? JSON.stringify(row[column])
+              : row[column],
+          ),
+        );
+      }
+    }
+  },
+};
+
+/** `table`'s `json` and `jsonb` columns, which pg would send a list to as an array. */
+async function jsonColumns(
+  client: pg.Client,
+  table: string,
+): Promise<Set<string>> {
+  const { rows } = await client.query<{ name: string }>(
+    `SELECT attname AS name FROM pg_attribute
+    WHERE attrelid = $1::regclass AND attnum > 0 AND NOT attisdropped
+      AND atttypid IN ('json'::regtype, 'jsonb'::regtype)`,
+    [identifier(table)],
+  );
+  return new Set(rows.map(({ name }) => name));
+}
+
 const RowsExpected = z
   .object({
     db: Connection.nullable(),
@@ -183,9 +236,7 @@ export const rows: Step<z.input<typeof RowsExpected>> = {
     const parsed = RowsExpected.parse(params);
     const { table, values, ordered } = parsed;
     const db = available(parsed.db, parsed.whenUnavailable, context);
-    const sql =
-      parsed.sql ??
-      `SELECT * FROM ${table!.split(".").map(pg.escapeIdentifier).join(".")}`;
+    const sql = parsed.sql ?? `SELECT * FROM ${identifier(table!)}`;
 
     const columns = [...new Set(parsed.rows.flatMap(Object.keys))];
     const actual = rowsOf(await db.client.query(sql, values)).map((row) =>
@@ -206,6 +257,11 @@ export const rows: Step<z.input<typeof RowsExpected>> = {
     else context.expect(sorted(actual)).toEqual(sorted(wanted));
   },
 };
+
+/** `schema.table` or `table`, quoted. */
+function identifier(table: string): string {
+  return table.split(".").map(pg.escapeIdentifier).join(".");
+}
 
 function rowsOf(
   result: pg.QueryResult | Array<pg.QueryResult>,

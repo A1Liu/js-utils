@@ -1,0 +1,14 @@
+fixtures:
+  db: !call { call: ./db.ts#open }
+tests:
+  - name: one
+    steps:
+      - call: ./a.ts#f
+      - call: ./b.ts
+  - name: two
+    steps: [{ call: ./a.ts#g }]
+expect:
+  - { at: modules, equal: [./db.ts, ./a.ts, ./b.ts] }
+  - at: fixtures.db
+    match: { kind: call, step: { call: { module: ./db.ts, export: open } } }
+  - { at: tests.0.steps.1.call, equal: { module: ./b.ts, export: default } }

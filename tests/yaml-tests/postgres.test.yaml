@@ -1,5 +1,5 @@
 fixtures:
-  db: !factory
+  db: !call
     call: "@a1liu/js-utils/yaml-tests/postgres#connect"
     args:
       - isolation: "schema"
@@ -9,7 +9,7 @@ fixtures:
           CREATE TABLE notes (id serial PRIMARY KEY, body text);
           CREATE TABLE docs (id int PRIMARY KEY, body jsonb);
 
-  dbIsolated: !factory
+  dbIsolated: !call
     call: "@a1liu/js-utils/yaml-tests/postgres#connect"
     args:
       - isolation: "database"
@@ -17,19 +17,20 @@ fixtures:
           CREATE TABLE items (id int PRIMARY KEY, name text, added timestamptz);
           INSERT INTO items VALUES (1, 'a', '2026-01-01T00:00:00Z');
 defaults:
-  call: "@a1liu/js-utils/yaml-tests/postgres#rows"
-  params: { db: !fixture db }
+  tests:
+    call: "@a1liu/js-utils/yaml-tests/postgres#rows"
+    params: { db: !from db }
 tests:
   - name: DB isolation can run queries
     steps:
       - call: &query "@a1liu/js-utils/yaml-tests/postgres#query"
         params:
-          db: !fixture dbIsolated
+          db: !from dbIsolated
           sql: INSERT INTO items (id, name) VALUES ($1, $2) RETURNING id, name
           values: [2, b]
         expect: { equal: [{ id: 2, name: b }] }
       - params:
-          db: !fixture dbIsolated
+          db: !from dbIsolated
           table: items
           rows: [{ id: 2, name: b }, { id: 1, name: a }]
 

@@ -1,41 +1,30 @@
 import { isMap, isScalar, LineCounter, parseDocument, type Node } from "yaml";
 import {
+  ID,
+  INPUT,
   parseExpr,
   parseFixtures,
+  parseInput,
   type Expr,
+  type ExprCall,
   type ModuleRef,
   type ParseContext,
+  type ParsedInput,
   type Scope,
 } from "./expr.js";
 import {
-  factoryTag,
-  fixtureTag,
+  CALL,
+  callTag,
+  FROM,
   fromTag,
   TreeReader,
   YamlTestsError,
   type Location,
 } from "./tree.js";
 
-export type { ModuleRef } from "./expr.js";
+export type { ModuleRef, ParsedInput } from "./expr.js";
 export type { Location } from "./tree.js";
 export { YamlTestsError } from "./tree.js";
-
-/**
- * What a step calls, and with what: `args: x` is `params: { args: x }`. The
- * runtime merges each into the file's defaults.
- */
-export interface ParsedInput {
-  call?: ModuleRef;
-  params?: Expr;
-  /** The lazy steps it refers to itself. */
-  lazy: Array<string>;
-  location: Location;
-}
-
-/** A step a test runs the first time one of its steps uses its output. */
-export interface ParsedLazy extends ParsedInput {
-  id: string;
-}
 
 export interface ParsedStep extends ParsedInput {
   id?: string;
@@ -58,19 +47,24 @@ export interface ParsedTest {
   name: string;
   mode: "run" | "skip" | "only";
   env: Record<string, string | null>;
+  /** Fixture values this test uses instead of the file's. */
+  overrides: Map<string, Expr>;
   steps: Array<ParsedStep>;
   location: Location;
 }
 
-/** The file's defaults, and per call, by `module#export`, defaults merged after them. */
-export interface ParsedDefaults extends ParsedInput {
+/**
+ * What a test step's call and params default to, then per call, by
+ * `module#export`, defaults merged after those, `!call`s included.
+ */
+export interface ParsedDefaults {
+  tests: ParsedInput;
   calls: Map<string, ParsedInput>;
 }
 
 export interface ParsedFile {
+  /** In the file's order, so each can use the ones above it. */
   fixtures: Map<string, Expr>;
-  /** In the file's order, so each one's needs come before it. */
-  lazy: Map<string, ParsedLazy>;
   defaults: ParsedDefaults;
   tests: Array<ParsedTest>;
   /** Every module the file references, in first-use order. */
@@ -80,21 +74,16 @@ export interface ParsedFile {
 const FILE = {
   env: "unknown?",
   fixtures: "unknown?",
-  lazy: "unknown?",
   defaults: "unknown?",
   tests: "unknown",
 } as const;
-const INPUT = {
-  call: "string?",
-  args: "unknown?",
-  params: "unknown?",
-} as const;
-const DEFAULTS = { ...INPUT, calls: "unknown?" } as const;
+const DEFAULTS = { tests: "unknown?", calls: "unknown?" } as const;
 const CALL_DEFAULTS = { args: "unknown?", params: "unknown?" } as const;
 const STEP = { ...INPUT, id: "string?", expect: "unknown?" } as const;
 const TEST = {
   name: "string",
   env: "unknown?",
+  overrides: "unknown?",
   steps: "unknown",
   skip: "boolean?",
   only: "boolean?",
@@ -113,10 +102,24 @@ export function parseYamlTests(source: string, file: string): ParsedFile {
   const doc = parseDocument(source, {
     merge: true,
     lineCounter,
-    customTags: [fixtureTag, factoryTag, fromTag],
+    customTags: [callTag, fromTag],
   });
   if (doc.errors.length > 0) {
     throw new YamlTestsError(`${file}: ${doc.errors[0].message}`);
+  }
+  const unknownTag = doc.warnings.find(
+    ({ code }) => code === "TAG_RESOLVE_FAILED",
+  );
+  if (unknownTag) {
+    const [{ line, col } = { line: 0, col: 0 }] = unknownTag.linePos ?? [];
+    const tag = /Unresolved tag: (\S+)/.exec(unknownTag.message)?.[1];
+    const message =
+      tag === CALL
+        ? `${CALL} takes a step: call, and args or params`
+        : tag === FROM
+          ? `${FROM} takes a step id or fixture name`
+          : `unknown tag ${tag}; YAML tests take ${CALL} and ${FROM}`;
+    throw new YamlTestsError(`${file}:${line}:${col}: ${message}`);
   }
   if (!doc.contents) throw new YamlTestsError(`${file}: the file is empty`);
 
@@ -130,73 +133,77 @@ export function parseYamlTests(source: string, file: string): ParsedFile {
       modules.add(parsed.module);
       return parsed;
     },
-    lazy: new Set(),
+    fixtures: new Set(),
     used: new Set(),
   };
 
   const fixtures = root.fixtures
     ? parseFixtures(ctx, root.fixtures)
     : new Map<string, Expr>();
-  const lazy = root.lazy
-    ? parseLazy(ctx, root.lazy)
-    : new Map<string, ParsedLazy>();
-  ctx.lazy = new Set(lazy.keys());
   const defaults: ParsedDefaults = root.defaults
     ? parseDefaults(ctx, root.defaults)
-    : { location: reader.locate(doc.contents), lazy: [], calls: new Map() };
+    : {
+        tests: { location: reader.locate(doc.contents), uses: [] },
+        calls: new Map(),
+      };
   const env = parseEnv(ctx, root.env);
   const tests = reader.expectList(root.tests, "tests");
   if (tests.items.length === 0) {
     return reader.fail(tests.location, "tests must not be empty");
   }
-  const parsed = tests.items.map((test) => parseTest(ctx, test, env));
+  const names = [...fixtures.keys()];
+  const parsed = tests.items.map((test) => parseTest(ctx, test, env, names));
 
-  // A lazy step only uses the ones above it, so none waits on itself.
-  const above = new Set<string>();
-  for (const step of lazy.values()) {
-    const call = step.call ?? defaults.call;
-    const missing = (call && defaults.calls.get(refKey(call)))?.lazy.find(
-      (id) => !above.has(id),
-    );
-    if (missing !== undefined) {
-      reader.fail(
-        step.location,
-        `lazy step ${step.id} uses ${missing} through defaults, which isn't above it`,
-      );
+  // A fixture, or a test's override of one, only uses the fixtures above it,
+  // so none waits on itself.
+  const fixtureCalls: Array<ExprCall> = [];
+  const definitions = [
+    ...fixtures,
+    ...parsed.flatMap(({ overrides }) => [...overrides]),
+  ];
+  for (const [name, expr] of definitions) {
+    const above = new Set(names.slice(0, names.indexOf(name)));
+    for (const call of callsIn(expr)) {
+      fixtureCalls.push(call);
+      const missing = defaults.calls
+        .get(refKey(call.step.call))
+        ?.uses.find((id) => !above.has(id));
+      if (missing !== undefined) {
+        reader.fail(
+          call.location,
+          `fixture ${name} uses ${missing} through defaults.calls, which isn't above it`,
+        );
+      }
     }
-    above.add(step.id);
   }
 
-  const called = new Set(
-    [...parsed.flatMap(({ steps }) => steps), ...lazy.values()].flatMap(
-      ({ call = defaults.call }) => (call ? [refKey(call)] : []),
+  const called = new Set([
+    ...parsed.flatMap(({ steps }) =>
+      steps.flatMap(({ call = defaults.tests.call }) =>
+        call ? [refKey(call)] : [],
+      ),
     ),
-  );
+    ...fixtureCalls.map(({ step }) => refKey(step.call)),
+  ]);
   for (const [key, { location }] of defaults.calls) {
     if (!called.has(key)) reader.fail(location, `no step calls ${key}`);
   }
 
-  return { fixtures, lazy, defaults, tests: parsed, modules: [...modules] };
+  return { fixtures, defaults, tests: parsed, modules: [...modules] };
 }
 
-/** Each lazy step, parsed where only the ones above it are in scope. */
-function parseLazy(ctx: ParseContext, node: Node): Map<string, ParsedLazy> {
-  const { reader } = ctx;
-  const lazy = new Map<string, ParsedLazy>();
-  for (const [id, value] of reader.expectMap(node, "lazy").entries) {
-    const what = `lazy step ${id}`;
-    if (!/^[A-Za-z_][\w-]*$/.test(id)) {
-      reader.fail(
-        reader.locate(value),
-        "a lazy step id is letters, digits, _ and -",
-      );
-    }
-    reader.expectShape(value, what, INPUT, { strict: true });
-    ctx.lazy = new Set(lazy.keys());
-    const input = parseInput(ctx, value, "lazy", what);
-    lazy.set(id, { ...input, id });
+/** The `!call`s in `expr`, outermost first. */
+function callsIn(expr: Expr): Array<ExprCall> {
+  switch (expr.kind) {
+    case "call":
+      return [expr, ...(expr.step.params ? callsIn(expr.step.params) : [])];
+    case "map":
+      return [...expr.entries.values()].flatMap(callsIn);
+    case "array":
+      return expr.items.flatMap(callsIn);
+    default:
+      return [];
   }
-  return lazy;
 }
 
 function parseDefaults(ctx: ParseContext, node: Node): ParsedDefaults {
@@ -217,13 +224,20 @@ function parseDefaults(ctx: ParseContext, node: Node): ParsedDefaults {
       calls.set(key, parseInput(ctx, value, "calls", what));
     }
   }
-  return { ...parseInput(ctx, node, "defaults", "defaults"), calls };
+  const tests = fields.tests
+    ? parseInput(ctx, fields.tests, "defaults", "defaults.tests")
+    : { location: reader.locate(node), uses: [] };
+  if (fields.tests) {
+    reader.expectShape(fields.tests, "defaults.tests", INPUT, { strict: true });
+  }
+  return { tests, calls };
 }
 
 function parseTest(
   ctx: ParseContext,
   node: Node,
   fileEnv: Record<string, string | null>,
+  fixtures: Array<string>,
 ): ParsedTest {
   const { reader } = ctx;
   const fields = reader.expectShape(node, "a test", TEST);
@@ -248,8 +262,8 @@ function parseTest(
     if (ids.has(parsed.id)) {
       reader.fail(parsed.location, `two steps have id ${parsed.id}`);
     }
-    if (ctx.lazy.has(parsed.id)) {
-      reader.fail(parsed.location, `a lazy step has id ${parsed.id} too`);
+    if (ctx.fixtures.has(parsed.id)) {
+      reader.fail(parsed.location, `a fixture has name ${parsed.id} too`);
     }
     ids.add(parsed.id);
     return parsed;
@@ -260,63 +274,48 @@ function parseTest(
     location,
     mode: modes[0] ?? "run",
     env: { ...fileEnv, ...parseEnv(ctx, fields.env) },
+    overrides: fields.overrides
+      ? parseOverrides(ctx, fields.overrides, fixtures)
+      : new Map(),
     steps,
   };
+}
+
+/** Each override, parsed where only the fixtures above the one it replaces are in scope. */
+function parseOverrides(
+  ctx: ParseContext,
+  node: Node,
+  fixtures: Array<string>,
+): Map<string, Expr> {
+  const { reader } = ctx;
+  const all = ctx.fixtures;
+  const overrides = new Map<string, Expr>();
+  for (const [name, value] of reader.expectMap(node, "overrides").entries) {
+    const index = fixtures.indexOf(name);
+    if (index < 0) {
+      reader.fail(reader.locate(value), `no fixture has name ${name}`);
+    }
+    ctx.fixtures = new Set(fixtures.slice(0, index));
+    try {
+      overrides.set(name, parseExpr(ctx, value, "fixtures"));
+    } finally {
+      ctx.fixtures = all;
+    }
+  }
+  return overrides;
 }
 
 function parseStep(ctx: ParseContext, node: Node, scope: Scope): ParsedStep {
   const { reader } = ctx;
   const fields = reader.expectShape(node, "a step", STEP, { strict: true });
   const location = reader.locate(node);
-  if (fields.id !== undefined && !/^[A-Za-z_][\w-]*$/.test(fields.id)) {
+  if (fields.id !== undefined && !ID.test(fields.id)) {
     reader.fail(location, "a step id is letters, digits, _ and -");
   }
-  const [step, lazy] = collecting(ctx, () => ({
+  return {
     ...parseInput(ctx, node, scope, "a step"),
     id: fields.id,
     expect: fields.expect && parseExpect(ctx, fields.expect, scope),
-  }));
-  return { ...step, lazy };
-}
-
-/** `parse`'s result, and the lazy steps it refers to. */
-function collecting<T>(ctx: ParseContext, parse: () => T): [T, Array<string>] {
-  const outer = ctx.used;
-  const used = new Set<string>();
-  ctx.used = used;
-  try {
-    return [parse(), [...used]];
-  } finally {
-    for (const id of used) outer.add(id);
-    ctx.used = outer;
-  }
-}
-
-function parseInput(
-  ctx: ParseContext,
-  node: Node,
-  scope: Scope,
-  what: string,
-): ParsedInput {
-  const { reader } = ctx;
-  const fields = reader.expectShape(node, what, INPUT);
-  const location = reader.locate(node);
-  if (fields.args && fields.params) {
-    reader.fail(location, `${what} sets both args and params`);
-  }
-
-  const [params, lazy] = collecting(ctx, (): Expr | undefined => {
-    if (!fields.args)
-      return fields.params && parseExpr(ctx, fields.params, scope);
-    const args = parseExpr(ctx, fields.args, scope);
-    const entries = new Map([["args", args]]);
-    return { kind: "map", entries, location: args.location };
-  });
-  return {
-    call: fields.call === undefined ? undefined : ctx.ref(fields.call),
-    params,
-    lazy,
-    location,
   };
 }
 

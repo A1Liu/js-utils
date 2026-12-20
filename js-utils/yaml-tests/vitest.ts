@@ -10,32 +10,33 @@
 // is a step that throws:
 //
 //   env: { TZ: UTC }             # per-test overrides, restored afterwards
-//   fixtures:                    # each `!fixture name` gets its own copy
-//     big: 1000000
-//     db: !factory               # called once per test, disposed after it
-//       call: ./db.ts#open       # returns a Disposable, AsyncDisposable or null
+//   fixtures:                    # evaluated once per test, when first used
+//     big: 1000000               # by `!from`; each can use the ones above it
+//     db: !call                  # a step, run once per test; what it returns
+//       call: ./db.ts#open       # is disposed after the test if disposable
 //       args: [test]
-//   lazy:                        # run the first time a step uses its output
-//     seeded:                    # with `!from`; it can use the ones above it
-//       call: ./rows.ts#seed
-//       params: { db: !fixture db }
-//   defaults:                    # merged into each step's call and params
-//     call: ./math.ts#add
-//     calls:                     # then into the params of the steps calling each
-//       ./rows.ts#rows: { params: { db: !fixture db } }
+//     seeded: !call { call: ./rows.ts#seed, params: { db: !from db } }
+//   defaults:
+//     tests:                     # merged into each test step's call and params
+//       call: ./math.ts#add
+//     calls:                     # then into the params of the steps calling
+//                                # each, `!call`s included
+//       ./rows.ts#rows: { params: { db: !from db } }
 //   tests:
 //     - name: adds
+//       overrides:               # fixture values for this test only, as lazy
+//         big: 2000000           # as the file's; `!call` works here too
 //       steps:
 //         - id: sum              # a function export gets `args` spread
-//           args: [1, !fixture big]
-//           expect: { equal: 1000001 }   # also `match:`, `throws:`, `passes:`
+//           args: [1, !from big]
+//           expect: { equal: 2000001 }   # also `match:`, `throws:`, `passes:`
 //         - call: ./rows.ts#rows # a `Step` export gets `run(context, params)`
 //           params: { rows: [!from sum, !from seeded] }
 //         - args: [0.1, 0.2]     # a known bug: passes until `expect` holds
 //           expect: { todo: true, equal: 0.3 }
 //
-// `args: x` is `params: { args: x }`. A step's Disposable output, lazy or
-// not, is disposed after the test, with the factories', last first. Paths are relative to the
+// `args: x` is `params: { args: x }`. A step's Disposable output is disposed
+// after the test, with the fixtures', last first. Paths are relative to the
 // YAML file. See `parse.ts` for the full shape and `types.ts` for `Step`.
 
 import { extname } from "node:path";

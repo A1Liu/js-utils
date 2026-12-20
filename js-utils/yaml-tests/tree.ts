@@ -54,15 +54,8 @@ export interface ShapeOptions {
 
 export type Shaped<S extends Shape> = { [K in keyof S]: FieldValue<S[K]> };
 
-export const FIXTURE = "!fixture";
-export const FACTORY = "!factory";
+export const CALL = "!call";
 export const FROM = "!from";
-
-/** Keeps `!fixture name` a plain scalar for the expression builder. */
-export const fixtureTag: ScalarTag = {
-  tag: FIXTURE,
-  resolve: (name) => name,
-};
 
 /** Keeps `!from id.path` a plain scalar for the expression builder. */
 export const fromTag: ScalarTag = {
@@ -70,9 +63,9 @@ export const fromTag: ScalarTag = {
   resolve: (path) => path,
 };
 
-/** Keeps `!factory` a tagged map for the expression builder. */
-export const factoryTag: CollectionTag = {
-  tag: FACTORY,
+/** Keeps `!call` a tagged map for the expression builder. */
+export const callTag: CollectionTag = {
+  tag: CALL,
   collection: "map",
   resolve: (map) => map,
 };
@@ -121,13 +114,16 @@ export class TreeReader {
     return { node: target, location };
   }
 
-  /** `unalias`, for structure: `!fixture`, `!factory` and `!from` only go in expressions. */
+  /** `unalias`, for structure: `!call` and `!from` only go in expressions. */
   resolve(node: Node): { node: Node; location: Location } {
     const { node: target, location } = this.unalias(node);
-    if ([FIXTURE, FACTORY, FROM].includes(target.tag ?? "")) {
+    if (target.tag === CALL) {
+      return this.fail(location, `${CALL} only works in fixtures`);
+    }
+    if (target.tag === FROM) {
       return this.fail(
         location,
-        `${target.tag} only works in args, expectations and fixtures`,
+        `${FROM} only works in args, expectations, fixtures and defaults`,
       );
     }
     return { node: target, location };
@@ -230,29 +226,40 @@ export class TreeReader {
 
   /** `map`'s entries, with merge keys applied. Explicit keys win. */
   entriesOf(map: YAMLMap): Map<string, Node> {
-    const entries = new Map<string, Node>();
-    const merges: Array<Node> = [];
+    const own = new Map<string, Node>();
     for (const { key, value } of map.items) {
       if (!isScalar(key)) {
         const at = isNode(key) ? key : (map as Node);
         return this.fail(this.locate(at), "map keys must be scalars");
       }
-      if (typeof key.value === "symbol") merges.push(this.child(value, key));
-      else entries.set(String(key.value), this.child(value, key));
+      if (typeof key.value !== "symbol") {
+        own.set(String(key.value), this.child(value, key));
+      }
     }
 
-    for (const source of merges) {
+    // In the order they're written, merged keys where the merge is, so a
+    // fixture's place among the ones above it doesn't depend on how it got in.
+    const entries = new Map<string, Node>();
+    for (const { key, value } of map.items) {
+      const name = (key as Scalar).value;
+      if (typeof name !== "symbol") {
+        if (!entries.has(String(name))) {
+          entries.set(String(name), own.get(String(name))!);
+        }
+        continue;
+      }
+      const source = this.child(value, key as Scalar);
       const { node: target } = this.unalias(source);
       const maps = isSeq(target)
         ? target.items.map((item) => this.child(item, target))
         : [source];
-      for (const map of maps) {
-        const { node: from, location } = this.unalias(map);
-        if (!isMap(from) || from.tag === FACTORY) {
+      for (const merged of maps) {
+        const { node: from, location } = this.unalias(merged);
+        if (!isMap(from) || from.tag === CALL) {
           return this.fail(location, "a merge takes maps");
         }
         for (const [key, value] of this.entriesOf(from)) {
-          if (!entries.has(key)) entries.set(key, value);
+          if (!entries.has(key)) entries.set(key, own.get(key) ?? value);
         }
       }
     }

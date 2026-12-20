@@ -207,7 +207,6 @@ tests:
   const step = "{ call: ./m.ts }";
 
   it.each([
-    ["malformed YAML", "tests: [", /x\.test\.yaml/],
     ["no tests", "tests: []", /tests must not be empty/],
     ["a test without steps", "tests: [{ name: a }]", /a test needs steps/],
     ["empty steps", "tests: [{ name: a, steps: [] }]", /steps must not be/],

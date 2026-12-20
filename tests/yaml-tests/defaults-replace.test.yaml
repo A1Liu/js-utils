@@ -2,7 +2,8 @@ fixtures:
   a: !call { call: ./factories.ts#openDb, args: [a] }
   b: !call { call: ./factories.ts#openDb, args: [b] }
 defaults:
-  params: { db: !from a }
+  tests:
+    params: { db: !from a }
 tests:
   - name: replaces a default that isn't a plain object
     steps:

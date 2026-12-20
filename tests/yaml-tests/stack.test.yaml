@@ -1,5 +1,6 @@
 defaults:
-  call: "@a1liu/js-utils/yaml-tests/_internal#insertCallerFrame"
+  tests:
+    call: "@a1liu/js-utils/yaml-tests/_internal#insertCallerFrame"
 fixtures:
   frame: "    at equal (/t/a.test.yaml:7:9)"
 tests:

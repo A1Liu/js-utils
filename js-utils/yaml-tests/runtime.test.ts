@@ -105,7 +105,7 @@ tests:
     [
       "args from a missing key, over default args",
       `
-defaults: { call: ./m.ts#add, args: [1, 2] }
+defaults: { tests: { call: ./m.ts#add, args: [1, 2] } }
 tests:
   - name: t
     steps:
@@ -118,29 +118,29 @@ tests:
     [
       "default args that aren't a list",
       `
-defaults: { call: ./m.ts#add, args: 5 }
+defaults: { tests: { call: ./m.ts#add, args: 5 } }
 tests: [{ name: t, steps: [{ expect: { equal: 0 } }] }]
 `,
       "args must be a list",
-      "x.test.yaml:2:37",
+      "x.test.yaml:2:46",
     ],
     [
       "default params that aren't a map",
       `
-defaults: { call: ./m.ts#capture, params: [1, 2] }
+defaults: { tests: { call: ./m.ts#capture, params: [1, 2] } }
 tests: [{ name: t, steps: [{ expect: { equal: {} } }] }]
 `,
       "params must be a map",
-      "x.test.yaml:2:43",
+      "x.test.yaml:2:52",
     ],
     [
       "a default param for a function",
       `
-defaults: { params: { a: 1 } }
+defaults: { tests: { params: { a: 1 } } }
 tests: [{ name: t, steps: [{ call: ./m.ts#add, args: [1, 2] }] }]
 `,
       "./m.ts#add is a function, so it takes args, not a",
-      "x.test.yaml:2:26",
+      "x.test.yaml:2:35",
     ],
   ])("fails on %s, where it's written", async (_, source, message, at) => {
     const error = await run(source).catch((error: Error) => error);
@@ -308,12 +308,12 @@ tests:
       await expect(run(source)).resolves.toBeUndefined();
     });
 
-    it("gives one its call's defaults, but not the file's", async () => {
+    it("gives one its call's defaults, but not defaults.tests", async () => {
       const source = `
 fixtures:
   captured: !call { call: ./m.ts#capture }
 defaults:
-  params: { file: 1 }
+  tests: { params: { file: 1 } }
   calls: { ./m.ts#capture: { params: { call: 1 } } }
 tests:
   - name: t

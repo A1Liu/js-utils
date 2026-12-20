@@ -16,8 +16,9 @@
 //       call: ./db.ts#open       # is disposed after the test if disposable
 //       args: [test]
 //     seeded: !call { call: ./rows.ts#seed, params: { db: !from db } }
-//   defaults:                    # merged into each test step's call and params
-//     call: ./math.ts#add
+//   defaults:
+//     tests:                     # merged into each test step's call and params
+//       call: ./math.ts#add
 //     calls:                     # then into the params of the steps calling
 //                                # each, `!call`s included
 //       ./rows.ts#rows: { params: { db: !from db } }

@@ -50,8 +50,12 @@ export interface ParsedTest {
   location: Location;
 }
 
-/** The file's defaults, and per call, by `module#export`, defaults merged after them. */
-export interface ParsedDefaults extends ParsedInput {
+/**
+ * What a test step's call and params default to, then per call, by
+ * `module#export`, defaults merged after those, `!call`s included.
+ */
+export interface ParsedDefaults {
+  tests: ParsedInput;
   calls: Map<string, ParsedInput>;
 }
 
@@ -70,7 +74,7 @@ const FILE = {
   defaults: "unknown?",
   tests: "unknown",
 } as const;
-const DEFAULTS = { ...INPUT, calls: "unknown?" } as const;
+const DEFAULTS = { tests: "unknown?", calls: "unknown?" } as const;
 const CALL_DEFAULTS = { args: "unknown?", params: "unknown?" } as const;
 const STEP = { ...INPUT, id: "string?", expect: "unknown?" } as const;
 const TEST = {
@@ -130,7 +134,10 @@ export function parseYamlTests(source: string, file: string): ParsedFile {
     : new Map<string, Expr>();
   const defaults: ParsedDefaults = root.defaults
     ? parseDefaults(ctx, root.defaults)
-    : { location: reader.locate(doc.contents), uses: [], calls: new Map() };
+    : {
+        tests: { location: reader.locate(doc.contents), uses: [] },
+        calls: new Map(),
+      };
   const env = parseEnv(ctx, root.env);
   const tests = reader.expectList(root.tests, "tests");
   if (tests.items.length === 0) {
@@ -159,7 +166,9 @@ export function parseYamlTests(source: string, file: string): ParsedFile {
 
   const called = new Set([
     ...parsed.flatMap(({ steps }) =>
-      steps.flatMap(({ call = defaults.call }) => (call ? [refKey(call)] : [])),
+      steps.flatMap(({ call = defaults.tests.call }) =>
+        call ? [refKey(call)] : [],
+      ),
     ),
     ...fixtureCalls.map(({ step }) => refKey(step.call)),
   ]);
@@ -202,7 +211,13 @@ function parseDefaults(ctx: ParseContext, node: Node): ParsedDefaults {
       calls.set(key, parseInput(ctx, value, "calls", what));
     }
   }
-  return { ...parseInput(ctx, node, "defaults", "defaults"), calls };
+  const tests = fields.tests
+    ? parseInput(ctx, fields.tests, "defaults", "defaults.tests")
+    : { location: reader.locate(node), uses: [] };
+  if (fields.tests) {
+    reader.expectShape(fields.tests, "defaults.tests", INPUT, { strict: true });
+  }
+  return { tests, calls };
 }
 
 function parseTest(

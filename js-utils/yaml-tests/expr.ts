@@ -61,7 +61,7 @@ export interface ExprFrom {
 export type Expr = ExprValue | ExprMap | ExprArray | ExprCall | ExprFrom;
 
 /**
- * Where an expression is: in `fixtures`, the file's `defaults`, `defaults.calls`,
+ * Where an expression is: in `fixtures`, `defaults.tests`, `defaults.calls`,
  * or in a step after the steps with these ids.
  */
 export type Scope = "fixtures" | "defaults" | "calls" | ReadonlySet<string>;

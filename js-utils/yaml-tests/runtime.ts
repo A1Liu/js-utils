@@ -161,7 +161,23 @@ async function prepare(
     return () => target(...args);
   }
   if (typeof (target as Partial<Step> | undefined)?.run === "function") {
-    return () => (target as Step).run(test, params);
+    const { params: schema } = target as Step;
+    if (!schema) return () => (target as Step).run(test, params);
+    const parsed = schema.safeParse(params);
+    if (parsed.success) return () => (target as Step).run(test, parsed.data);
+
+    const [issue] = parsed.error.issues;
+    const unknown = issue.code === "unrecognized_keys";
+    const key = unknown ? issue.keys?.[0] : issue.path[0];
+    const where =
+      typeof key === "string" && Object.hasOwn(params, key)
+        ? locate(key)
+        : step.location;
+    const path = issue.path.length > 0 ? `${issue.path.join(".")}: ` : "";
+    const message = unknown
+      ? `${name} doesn't take ${key}`
+      : `${name}: ${path}${issue.message}`;
+    return fail(file, "params", where, message);
   }
   return fail(
     file,

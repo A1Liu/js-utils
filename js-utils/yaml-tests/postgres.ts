@@ -141,6 +141,7 @@ const QueryParams = z
 
 /** Runs `sql` and returns its rows, or the last statement's for several. */
 export const query: Step<z.input<typeof QueryParams>> = {
+  params: QueryParams,
   async run(context, params) {
     const { db, sql, values, whenUnavailable } = QueryParams.parse(params);
     const { client } = available(db, whenUnavailable, context);
@@ -172,6 +173,7 @@ const SeedParams = z
  * default, and a `json` or `jsonb` column's value goes in as JSON.
  */
 export const seed: Step<z.input<typeof SeedParams>> = {
+  params: SeedParams,
   async run(context, params) {
     const { db, tables, whenUnavailable } = SeedParams.parse(params);
     const { client } = available(db, whenUnavailable, context);
@@ -232,6 +234,7 @@ const RowsExpected = z
  * Checks the rows of `table` or `sql` against `rows`
  */
 export const rows: Step<z.input<typeof RowsExpected>> = {
+  params: RowsExpected,
   async run(context, params) {
     const parsed = RowsExpected.parse(params);
     const { table, values, ordered } = parsed;

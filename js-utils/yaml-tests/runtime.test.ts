@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi, type TestContext } from "vitest";
+import { z } from "zod";
 import { parseYamlTests } from "./parse.js";
 import { runTest } from "./runtime.js";
 import type { Step } from "./types.js";
@@ -16,6 +17,10 @@ const modules = {
     },
     skipping: { run: ({ skip }) => skip("no database") } satisfies Step,
     capture,
+    checked: {
+      params: z.object({ a: z.number(), n: z.number().default(1) }).strict(),
+      run: (_, params) => params,
+    } satisfies Step<{ a: number; n: number }>,
     notAStep: { name: "x" },
     record: (entry: string) => log.push(entry),
     nothing: () => null,
@@ -254,6 +259,47 @@ tests:
 `;
 
     await expect(run(source)).rejects.toThrow(message);
+  });
+
+  it("gives a step with a params schema what it parsed", async () => {
+    const source = `
+tests:
+  - name: t
+    steps:
+      - call: ./m.ts#checked
+        params: { a: 2 }
+        expect: { equal: { a: 2, n: 1 } }
+`;
+
+    await expect(run(source)).resolves.toBeUndefined();
+  });
+
+  it.each([
+    [
+      "an unknown param",
+      "{ a: 1, b: 2 }",
+      "./m.ts#checked doesn't take b",
+      "6:28",
+    ],
+    [
+      "a wrong param",
+      "{ a: x }",
+      "./m.ts#checked: a: Expected number, received string",
+      "6:22",
+    ],
+    ["a missing param", "{}", "./m.ts#checked: a: Required", "5:9"],
+  ])("fails on %s, where it's written", async (_, params, message, at) => {
+    const source = `
+tests:
+  - name: t
+    steps:
+      - call: ./m.ts#checked
+        params: ${params}
+`;
+    const error = await run(source).catch((error: Error) => error);
+
+    expect((error as Error).message).toBe(message);
+    expect((error as Error).stack).toContain(`x.test.yaml:${at}`);
   });
 
   it("passes a step that returns, and fails one that throws", async () => {

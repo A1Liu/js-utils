@@ -159,7 +159,8 @@ tests:
     ["its expect fails", "{ match: { name: b } }"],
     ["it returns instead of throwing", "{ throws: true }"],
     ["its todo expect doesn't hold", "{ todo: true, equal: 1 }"],
-    ["it has no output for a todo throw", "{ throws: { todo: true } }"],
+    ["it has no output for a todo throw", "{ todo: true, throws: true }"],
+    ["its todo passes holds", "{ todo: true, passes: true }"],
   ])("disposes a step's output when %s", async (_, expectation) => {
     const source = `
 tests:
@@ -297,7 +298,11 @@ tests:
     ],
     [
       "a todo step expecting a throw",
-      "{ call: ./m.ts#skipping, expect: { throws: { todo: true } } }",
+      "{ call: ./m.ts#skipping, expect: { todo: true, throws: true } }",
+    ],
+    [
+      "a todo step expecting to pass",
+      "{ call: ./m.ts#skipping, expect: { todo: true, passes: true } }",
     ],
   ])("skips the test from %s, after cleanups", async (_, step) => {
     const context = skippable();
@@ -376,6 +381,19 @@ tests: [{ name: t, steps: [{ call: ./m.ts#id, args: [!fixture plain] }] }]
     );
   });
 
+  it("passes a step that returns, and fails one that throws", async () => {
+    const source = (call: string) => `
+tests:
+  - name: t
+    steps: [{ ${call}, expect: { passes: true } }]
+`;
+
+    await expect(
+      run(source("call: ./m.ts#add, args: [1, 2]")),
+    ).resolves.toBeUndefined();
+    await expect(run(source("call: ./m.ts#fail"))).rejects.toThrow("failed");
+  });
+
   describe("with todo", () => {
     it.each([
       [
@@ -393,15 +411,11 @@ tests: [{ name: t, steps: [{ call: ./m.ts#id, args: [!fixture plain] }] }]
         "call: ./m.ts#fail",
         "todo: true, equal: 1",
       ],
-      [
-        "a call returns instead of throwing",
-        "call: ./m.ts#add, args: [1, 2]",
-        "throws: { todo: true }",
-      ],
+      ["a call still throws", "call: ./m.ts#fail", "todo: true, passes: true"],
       [
         "a call throws something else",
         "call: ./m.ts#fail",
-        "throws: { todo: true, message: other }",
+        "todo: true, throws: { message: other }",
       ],
       [
         "a call doesn't throw yet",
@@ -452,13 +466,13 @@ tests:
         "x.test.yaml:6:59",
       ],
       [
-        "a throw",
-        "call: ./m.ts#fail",
-        "{ throws: { todo: true, message: failed } }",
-        "x.test.yaml:6:56",
+        "a pass",
+        "call: ./m.ts#add, args: [1, 2]",
+        "{ todo: true, passes: true }",
+        "x.test.yaml:6:59",
       ],
       [
-        "a throw, with todo in expect,",
+        "a throw",
         "call: ./m.ts#fail",
         "{ todo: true, throws: failed }",
         "x.test.yaml:6:46",
@@ -498,7 +512,7 @@ tests:
 tests:
   - name: t
     steps:
-      - { id: s, call: ./m.ts#fail, expect: { throws: { todo: true, message: other } } }
+      - { id: s, call: ./m.ts#fail, expect: { todo: true, throws: { message: other } } }
       - { call: ./m.ts#id, args: [!from s.message], expect: { equal: failed } }
 `;
 
@@ -515,8 +529,14 @@ tests:
       [
         "returned",
         "call: ./m.ts#add, args: [1, 2]",
-        "throws: { todo: true }",
+        "todo: true, throws: true",
         "s has no output: it didn't throw, and its expect is todo",
+      ],
+      [
+        "threw, expected to pass,",
+        "call: ./m.ts#fail",
+        "todo: true, passes: true",
+        "s has no output: it threw, and its expect is todo",
       ],
     ])(
       "fails at a reference to a todo step that %s instead",

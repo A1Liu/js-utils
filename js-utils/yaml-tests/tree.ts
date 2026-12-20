@@ -14,6 +14,7 @@ import {
   type YAMLMap,
 } from "yaml";
 import {
+  defaultErrorMap,
   z,
   ZodFirstPartyTypeKind as Kind,
   type AnyZodObject,
@@ -173,24 +174,6 @@ export class TreeReader {
     const decomposed = this.decompose(node);
     if ("items" in decomposed) return decomposed;
     return this.fail(decomposed.location, `${what} must be a list`);
-  }
-
-  /** The scalar `node` refers to, failing with `message` otherwise. */
-  expectScalar(node: Node, message: string): Scalar {
-    const { node: target, location } = this.resolve(node);
-    return isScalar(target) ? target : this.fail(location, message);
-  }
-
-  expectString(node: Node, what: string): string {
-    const { value } = this.expectScalar(node, `${what} must be a string`);
-    if (typeof value === "string" && value !== "") return value;
-    return this.fail(this.locate(node), `${what} must be a string`);
-  }
-
-  expectBoolean(node: Node, what: string): boolean {
-    const { value } = this.expectScalar(node, `${what} must be true or false`);
-    if (typeof value === "boolean") return value;
-    return this.fail(this.locate(node), `${what} must be true or false`);
   }
 
   /**
@@ -392,10 +375,17 @@ const EXPECTED: Record<string, string> = {
   null: "null",
 };
 
-/** zod's messages for a value, in the reader's style. */
+/**
+ * zod's messages for a value, in the reader's style. A message the schema
+ * sets itself wins.
+ */
 const messages =
   (what: string): ZodErrorMap =>
-  (issue, { defaultError }) => {
+  (issue, ctx) => {
+    const { defaultError } = ctx;
+    if (defaultError !== defaultErrorMap(issue, ctx).message) {
+      return { message: defaultError };
+    }
     switch (issue.code) {
       case "invalid_type":
         return {

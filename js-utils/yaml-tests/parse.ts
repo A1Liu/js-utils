@@ -74,7 +74,8 @@ export interface ParsedFile {
   modules: Array<string>;
 }
 
-const ENV = z.record(z.unknown());
+const ENV_VALUE = "env values are strings or null; quote it";
+const ENV = z.record(z.string({ message: ENV_VALUE }).nullable());
 const DEFAULTS = z
   .object({
     tests: INPUT.strict().optional(),
@@ -121,7 +122,6 @@ const THROWS = z
     name: z.string().min(1).optional(),
   })
   .strict();
-const ENV_VALUE = "env values are strings or null; quote it";
 
 /**
  * Parses a `*.test.yaml` source into tests whose args and expectations are
@@ -174,7 +174,7 @@ export function parseYamlTests(source: string, file: string): ParsedFile {
     ctx,
     root.defaults ?? { [LOCATION]: root[LOCATION] },
   );
-  const env = parseEnv(ctx, root.env);
+  const env = parseEnv(root.env);
   const names = [...fixtures.keys()];
   const parsed = root.tests.map((test) => parseTest(ctx, test, env, names));
 
@@ -284,7 +284,7 @@ function parseTest(
     name: fields.name,
     location,
     mode: modes[0] ?? "run",
-    env: { ...fileEnv, ...parseEnv(ctx, fields.env) },
+    env: { ...fileEnv, ...parseEnv(fields.env) },
     overrides: fields.overrides
       ? parseOverrides(ctx, fields.overrides, fixtures)
       : new Map(),
@@ -348,7 +348,7 @@ function parseExpect(
   if (passes && keys.length > 1) {
     return reader.fail(location, "passes can't go with equal or match");
   }
-  if (passes && !reader.expectBoolean(passes, "passes")) {
+  if (passes && !reader.expectShape(passes, "passes", z.boolean())) {
     return reader.fail(
       reader.locate(passes),
       "passes must be true; use throws for a step that fails",
@@ -372,22 +372,17 @@ function parseExpect(
 /** Where `todo` is, if it's true. */
 function parseTodo(ctx: ParseContext, node: Node): Location | undefined {
   const { reader } = ctx;
-  return reader.expectBoolean(node, "todo") ? reader.locate(node) : undefined;
+  const todo = reader.expectShape(node, "todo", z.boolean());
+  return todo ? reader.locate(node) : undefined;
 }
 
 function parseEnv(
-  ctx: ParseContext,
-  values: Map<string, Node> = new Map(),
+  values: Map<string, string | null> = new Map(),
 ): Record<string, string | null> {
-  const { reader } = ctx;
   const result: Record<string, string | null> = {};
   for (const [key, value] of values) {
-    const { value: scalar } = reader.expectScalar(value, ENV_VALUE);
-    if (scalar !== null && typeof scalar !== "string") {
-      reader.fail(reader.locate(value), ENV_VALUE);
-    }
     Object.defineProperty(result, key, {
-      value: scalar,
+      value,
       enumerable: true,
       writable: true,
     });

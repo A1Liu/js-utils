@@ -66,16 +66,16 @@ describe("TreeReader", () => {
     );
 
     const m = reader.expectMap(at(root, "m"), "m");
-    const b = reader.expectScalar(at(m, "b"), "b");
+    const b = reader.expectShape(at(m, "b"), "b", z.number());
 
     expect([...m.entries.keys()].sort()).toEqual(["a", "b"]);
-    expect(b.value).toBe(2);
+    expect(b).toBe(2);
   });
 
   it("reads an empty value as null", () => {
     const { reader, root } = read("a:\n");
 
-    expect(reader.expectScalar(at(root, "a"), "a").value).toBeNull();
+    expect(reader.expectShape(at(root, "a"), "a", z.null())).toBeNull();
   });
 
   it.each([
@@ -274,6 +274,12 @@ a:
       "a: { b: false }",
       z.object({ b: z.literal(true) }),
       /x\.yaml:1:9: b must be true/,
+    ],
+    [
+      "a value against a schema's own message",
+      "a: { b: 1 }",
+      z.object({ b: z.string({ message: "b is words" }) }),
+      /x\.yaml:1:9: b is words/,
     ],
     [
       "a string not matching its regex",

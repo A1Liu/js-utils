@@ -53,12 +53,20 @@ export class PostgresConnection implements AsyncDisposable {
   }
 }
 
-/** Cleans up after `error` and throws it: an error from the cleanup would only hide it. */
+/**
+ * Cleans up after `error` and throws it. A failed cleanup can leave a schema
+ * or database behind, so it's warned about, but `error` is what went wrong.
+ */
 async function failAfter(
   error: unknown,
   cleanup: () => Promise<void>,
 ): Promise<never> {
-  await cleanup().catch(() => {});
+  await cleanup().catch((cleanupError: unknown) => {
+    console.warn(
+      "postgres#connect: cleanup after a failure failed",
+      cleanupError,
+    );
+  });
   throw error;
 }
 

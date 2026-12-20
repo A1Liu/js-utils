@@ -102,7 +102,7 @@ tests:
     expect(throws.expect).toMatchObject({ throws: { name: "RangeError" } });
   });
 
-  it("locates todo, in expect or in throws", () => {
+  it("locates todo", () => {
     const { tests } = parse(`
 tests:
   - name: t
@@ -110,18 +110,18 @@ tests:
       - call: ./m.ts
         expect: { todo: true, equal: 1 }
       - call: ./m.ts
-        expect: { throws: { todo: true } }
+        expect: { todo: true, passes: true }
       - call: ./m.ts
         expect: { todo: false, equal: 1 }
       - call: ./m.ts
         expect: { todo: true, throws: true }
 `);
-    const [value, throws, done, eventually] = tests[0].steps;
+    const [value, passes, done, eventually] = tests[0].steps;
 
     expect(value.expect?.todo).toEqual({ line: 6, column: 25 });
-    expect(throws.expect).toMatchObject({
-      throws: {},
-      todo: { line: 8, column: 35 },
+    expect(passes.expect).toMatchObject({
+      passes: true,
+      todo: { line: 8, column: 25 },
     });
     expect(done.expect?.todo).toBeUndefined();
     expect(eventually.expect).toMatchObject({
@@ -203,12 +203,12 @@ tests:
     [
       "an empty expect",
       "tests: [{ name: a, steps: [{ call: ./m.ts, expect: {} }] }]",
-      /expect takes equal, match and throws/,
+      /expect takes equal, match, throws and passes/,
     ],
     [
       "a misspelled expectation",
       "tests: [{ name: a, steps: [{ call: ./m.ts, expect: { equals: 1 } }] }]",
-      /expect takes equal, match and throws/,
+      /expect takes equal, match, throws and passes/,
     ],
     [
       "a throw and a value in one expect",
@@ -273,12 +273,27 @@ tests:
     [
       "todo without an expectation",
       "tests: [{ name: a, steps: [{ call: ./m.ts, expect: { todo: true } }] }]",
-      /expect takes equal, match and throws/,
+      /expect takes equal, match, throws and passes/,
     ],
     [
-      "todo in expect and in throws",
-      "tests: [{ name: a, steps: [{ call: ./m.ts, expect: { todo: true, throws: { todo: true } } }] }]",
-      /x\.test\.yaml:1:82: set todo in expect or in throws, not both/,
+      "todo in throws",
+      "tests: [{ name: a, steps: [{ call: ./m.ts, expect: { throws: { todo: true } } }] }]",
+      /x\.test\.yaml:1:70: throws doesn't take todo/,
+    ],
+    [
+      "passes with a value check",
+      "tests: [{ name: a, steps: [{ call: ./m.ts, expect: { passes: true, equal: 1 } }] }]",
+      /passes can't go with equal or match/,
+    ],
+    [
+      "passes with throws",
+      "tests: [{ name: a, steps: [{ call: ./m.ts, expect: { passes: true, throws: true } }] }]",
+      /expect can't check both a throw and a value/,
+    ],
+    [
+      "passes: false",
+      "tests: [{ name: a, steps: [{ call: ./m.ts, expect: { passes: false } }] }]",
+      /x\.test\.yaml:1:62: passes must be true; use throws for a step that fails/,
     ],
     [
       "a todo that isn't a boolean",
@@ -286,9 +301,9 @@ tests:
       /todo must be true or false/,
     ],
     [
-      "a throws todo that isn't a boolean",
-      "tests: [{ name: a, steps: [{ call: ./m.ts, expect: { throws: { todo: 1 } } }] }]",
-      /todo must be true or false/,
+      "a passes that isn't a boolean",
+      "tests: [{ name: a, steps: [{ call: ./m.ts, expect: { passes: 1 } }] }]",
+      /passes must be true or false/,
     ],
   ])("rejects %s", (_, source, message) => {
     expect(() => parse(source)).toThrow(YamlTestsError);

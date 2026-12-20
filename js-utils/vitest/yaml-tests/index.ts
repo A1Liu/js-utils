@@ -82,13 +82,14 @@ export function yamlTests(options: YamlTestsOptions = {}): YamlTestsPlugin {
       const moduleMap = modules
         .map((module, index) => `${JSON.stringify(module)}: m${index}`)
         .join(", ");
-      // vitest reads what each function needs off its destructured first
-      // parameter, so the names are spelled out here.
+      // vitest reads what each function needs off the keys its first
+      // parameter destructures, so they're spelled out here. Each is bound to
+      // a name of its own, since an id can be a reserved word.
       const needing = (needs: Array<string>) =>
-        `{ ${[SCOPE, ...needs].join(", ")} }`;
+        `{ ${[SCOPE, ...needs].map((id, index) => `${id}: $${index}`).join(", ")} }`;
       const lazyFixtures = [...lazy.values()].map(
         (step) =>
-          `  ${step.id}: async function (${needing(step.needs)}, use) { await use(await yaml$.lazy(arguments[0], ${JSON.stringify(step.id)})); },`,
+          `  [${JSON.stringify(step.id)}]: async function (${needing(step.needs)}, use) { await use(await yaml$.lazy(arguments[0], ${JSON.stringify(step.id)})); },`,
       );
       const testFns = tests.map(
         (test, index) =>

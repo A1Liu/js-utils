@@ -261,7 +261,12 @@ tests:
     [
       "a step output in defaults",
       `defaults: { params: { a: !from s } }\ntests: [{ name: a, steps: [${step}] }]`,
-      /no lazy step has id s/,
+      /!from doesn't work in the file's defaults/,
+    ],
+    [
+      "a lazy step in the file's defaults",
+      `lazy: { a: { call: ./m.ts } }\ndefaults: { params: { a: !from a } }\ntests: [{ name: a, steps: [${step}] }]`,
+      /x\.test\.yaml:2:32: !from doesn't work in the file's defaults/,
     ],
     [
       "a lazy step below",

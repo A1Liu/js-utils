@@ -29,7 +29,8 @@
 //       steps:
 //         - id: sum              # a function export gets `args` spread
 //           args: [1, !from big]
-//           expect: { equal: 2000001 }   # also `match:`, `throws:`, `passes:`
+//           expect: { equal: 2000001 }   # also `match:`, `throws:`, `passes:`,
+//                                        # `arrayEqualsUnordered:`
 //         - call: ./rows.ts#rows # a `Step` export gets `run(context, params)`
 //           params: { rows: [!from sum, !from seeded] }
 //         - args: [0.1, 0.2]     # a known bug: passes until `expect` holds

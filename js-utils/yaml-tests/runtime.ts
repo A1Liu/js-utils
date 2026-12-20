@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { inspect } from "node:util";
+import stringify from "fast-json-stable-stringify";
 import { test, type TestContext } from "vitest";
 import type { Expr, ExprCall } from "./expr.js";
 import {
@@ -22,7 +23,9 @@ type Modules = Record<string, Record<string, unknown>>;
 /** Queues `value`'s disposal, once, and returns whether it's disposable. */
 type DisposeLater = (value: unknown) => boolean;
 
-type Checks = Array<["equal" | "match", unknown]>;
+const CHECKS = ["equal", "match", "arrayEqualsUnordered"] as const;
+
+type Checks = Array<[(typeof CHECKS)[number], unknown]>;
 
 export function defineYamlTests(file: string, modules: Modules): void {
   const parsed = parseYamlTests(readFileSync(file, "utf8"), file);
@@ -65,7 +68,7 @@ export async function runTest(
       test,
     );
     const checks: Checks = [];
-    for (const kind of ["equal", "match"] as const) {
+    for (const kind of CHECKS) {
       const expr = step.expect?.[kind];
       if (expr) checks.push([kind, await evaluate(expr, env)]);
     }
@@ -239,7 +242,11 @@ async function runStep(
       if (!outcome.ok) throw outcome.value;
       for (const [kind, expected] of checks) {
         if (kind === "equal") test.expect(outcome.value).toEqual(expected);
-        else test.expect(outcome.value).toMatchObject(expected as object);
+        else if (kind === "match") {
+          test.expect(outcome.value).toMatchObject(expected as object);
+        } else {
+          test.expect(unordered(outcome.value)).toEqual(unordered(expected));
+        }
       }
     });
   if (!expect.todo) {
@@ -258,6 +265,19 @@ async function runStep(
   return at(file, "todo", expect.todo, async () => {
     throw new Error("this expectation holds now, so remove todo");
   });
+}
+
+/** `list`'s items in a fixed order, so lists with the same items compare equal. */
+function unordered(list: unknown): Array<unknown> {
+  if (!Array.isArray(list)) {
+    throw new TypeError(
+      `arrayEqualsUnordered compares lists, not ${inspect(list)}`,
+    );
+  }
+  return list
+    .map((item) => ({ item, key: stringify(item) }))
+    .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
+    .map(({ item }) => item);
 }
 
 /** What a `todo` step gives later steps when it has no output. */

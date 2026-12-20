@@ -29,12 +29,11 @@ tests:
     });
   });
 
-  it("ignores keys it doesn't know at the top level and on tests", () => {
+  it("ignores keys it doesn't know at the top level, where anchors can go", () => {
     const { tests } = parse(`
 call: ./m.ts
 tests:
   - name: t
-    verify: []
     steps: [{ call: ./m.ts }]
 `);
 
@@ -264,12 +263,12 @@ tests:
     [
       "an empty expect",
       "tests: [{ name: a, steps: [{ call: ./m.ts, expect: {} }] }]",
-      /expect takes equal, match, throws and passes/,
+      /expect takes equal, match, arrayEqualsUnordered, throws and passes/,
     ],
     [
       "a misspelled expectation",
       "tests: [{ name: a, steps: [{ call: ./m.ts, expect: { equals: 1 } }] }]",
-      /expect takes equal, match, throws and passes/,
+      /expect takes equal, match, arrayEqualsUnordered, throws and passes/,
     ],
     [
       "a throw and a value in one expect",
@@ -327,6 +326,11 @@ tests:
       /x\.test\.yaml:1:52: a step doesn't take expcet/,
     ],
     [
+      "a misspelled key on a test",
+      "tests: [{ name: a, override: {}, steps: [{ call: ./m.ts }] }]",
+      /x\.test\.yaml:1:30: a test doesn't take override/,
+    ],
+    [
       "a test's key on a step",
       "tests: [{ name: a, steps: [{ call: ./m.ts, skip: true }] }]",
       /a step doesn't take skip/,
@@ -334,7 +338,7 @@ tests:
     [
       "todo without an expectation",
       "tests: [{ name: a, steps: [{ call: ./m.ts, expect: { todo: true } }] }]",
-      /expect takes equal, match, throws and passes/,
+      /expect takes equal, match, arrayEqualsUnordered, throws and passes/,
     ],
     [
       "todo in throws",
@@ -344,7 +348,7 @@ tests:
     [
       "passes with a value check",
       "tests: [{ name: a, steps: [{ call: ./m.ts, expect: { passes: true, equal: 1 } }] }]",
-      /passes can't go with equal or match/,
+      /passes can't go with equal, match or arrayEqualsUnordered/,
     ],
     [
       "passes with throws",

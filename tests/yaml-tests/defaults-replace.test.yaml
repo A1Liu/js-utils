@@ -1,0 +1,11 @@
+fixtures:
+  a: !factory { call: ./factories.ts#openDb, args: [a] }
+  b: !factory { call: ./factories.ts#openDb, args: [b] }
+defaults:
+  params: { db: !fixture a }
+tests:
+  - name: replaces a default that isn't a plain object
+    steps:
+      - call: ./runner.ts#capture
+        params: { db: !fixture b }
+        expect: { match: { params: { db: { name: b } } } }

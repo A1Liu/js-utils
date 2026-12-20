@@ -1,6 +1,7 @@
 // Usage:
 //
 //   // vitest.config.ts
+//   import { yamlTests } from "@a1liu/js-utils/yaml-tests/vitest";
 //   plugins: [yamlTests()],
 //   test: { include: ["**/*.test.yaml"] },
 //
@@ -37,9 +38,6 @@ import { extname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseYamlTests } from "./parse.js";
 
-export { YamlTestsError } from "./parse.js";
-export type * from "./types.js";
-
 export interface YamlTestsOptions {
   /** Which files to transform. Defaults to `*.test.yaml` and `*.test.yml`. */
   include?: RegExp;
@@ -48,7 +46,7 @@ export interface YamlTestsOptions {
 const here = fileURLToPath(import.meta.url);
 const runtime = here
   .slice(0, -extname(here).length)
-  .replace(/index$/, "runtime");
+  .replace(/vitest$/, "runtime");
 
 /** Structurally a vite `Plugin`, so this module needs no vite types. */
 export interface YamlTestsPlugin {

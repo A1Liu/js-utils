@@ -1,0 +1,122 @@
+fixtures:
+  db: !factory
+    call: ./factories.ts#openDb
+    args: [main]
+  asyncDb: !factory
+    call: ./factories.ts#openAsyncDb
+    args: [async]
+  none: !factory
+    call: ./factories.ts#openNothing
+  replica: !factory
+    call: ./factories.ts#openReplica
+    args: [replica, !factory { call: ./factories.ts#openDb, args: [primary] }]
+  merged: !factory
+    <<: { call: ./factories.ts#openDb }
+    args: [merged]
+tests:
+  - name: steps share one instance
+    steps:
+      - call: ./factories.ts#insert
+        args: [!fixture db, 1]
+        expect: { equal: 1 }
+      - call: ./factories.ts#rowsOf
+        params: { db: !fixture db, rows: [1] }
+
+  - name: disposes the instance after the test
+    steps:
+      - call: ./factories.ts#takeEvents
+        expect: { equal: [open main, close main] }
+
+  - name: creates a fresh instance per test
+    steps:
+      - call: ./factories.ts#insert
+        args: [!fixture db, 2]
+        expect: { equal: 1 }
+
+  - name: awaits async factories and disposers
+    steps:
+      - call: ./factories.ts#insert
+        args: [!fixture asyncDb, 1]
+
+  - name: disposes async instances
+    steps:
+      - call: ./factories.ts#takeEvents
+        expect:
+          equal: [open main, close main, open async, close async]
+
+  - name: disposes what a step returns, last first
+    steps:
+      - call: ./factories.ts#openDb
+        args: [step]
+      - call: ./factories.ts#insert
+        args: [!fixture db, 1]
+
+  - name: has disposed the step's output
+    steps:
+      - call: ./factories.ts#takeEvents
+        expect:
+          equal: [open step, open main, close main, close step]
+
+  - name: disposes each output once, with the factories', last first
+    steps:
+      - call: ./factories.ts#openDb
+        args: [first]
+      - call: ./math.ts#identity
+        args: [!fixture db]
+      - call: ./factories.ts#openDb
+        args: [last]
+
+  - name: has disposed each output once
+    steps:
+      - call: ./factories.ts#takeEvents
+        expect:
+          equal:
+            [
+              open first,
+              open main,
+              open last,
+              close last,
+              close main,
+              close first,
+            ]
+
+  - name: shares one instance between references
+    steps:
+      - id: refs
+        call: ./math.ts#identity
+        args: [[!fixture db, { db: !fixture db }]]
+      - call: ./runner.ts#same
+        args: [!from refs.0, !from refs.1.db]
+        expect: { equal: true }
+
+  - name: passes a factory written inline to another
+    steps:
+      - call: ./math.ts#identity
+        args: [!fixture replica]
+        expect: { match: { name: replica, primary: { name: primary } } }
+
+  - name: applies merge keys inside a factory
+    steps:
+      - call: ./math.ts#identity
+        args: [!fixture merged]
+        expect: { match: { name: merged } }
+
+  - name: passes on a factory that makes null
+    steps:
+      - call: ./math.ts#identity
+        args: [!fixture none]
+        expect: { equal: null }
+
+  - name: has disposed every instance
+    steps:
+      - call: ./factories.ts#takeEvents
+        expect:
+          equal:
+            - open main
+            - close main
+            - open primary
+            - open replica
+            - close replica
+            - close primary
+            - open merged
+            - close merged

@@ -4,14 +4,8 @@ import { runTest } from "./runtime.js";
 import type { Step } from "./types.js";
 
 const log: Array<string> = [];
-const seen: Array<[TestContext, unknown]> = [];
 
-const capture: Step = {
-  run: (context, params) => {
-    seen.push([context, params]);
-    return params;
-  },
-};
+const capture: Step = { run: (_, params) => params };
 
 const modules = {
   "./m.ts": {
@@ -62,127 +56,6 @@ const run = (source: string, context: TestContext = skippable()) => {
 describe("runTest", () => {
   beforeEach(() => {
     log.length = 0;
-    seen.length = 0;
-  });
-
-  it("passes a step object the context and its params", async () => {
-    const context = skippable();
-
-    await run(
-      `
-tests:
-  - name: t
-    steps:
-      - { call: ./m.ts#capture, params: { a: 1 } }
-      - { call: ./m.ts#capture, args: [1, 2] }
-`,
-      context,
-    );
-
-    expect(seen).toEqual([
-      [context, { a: 1 }],
-      [context, { args: [1, 2] }],
-    ]);
-  });
-
-  it("merges defaults into each step, at every level", async () => {
-    await run(`
-defaults:
-  call: ./m.ts#capture
-  params: { a: { b: 1, c: 2 }, list: [1], keep: 3 }
-tests:
-  - name: t
-    steps:
-      - params: { a: { c: 3 }, list: [2] }
-      - call: ./m.ts#capture
-`);
-
-    expect(seen.map(([, params]) => params)).toEqual([
-      { a: { b: 1, c: 3 }, list: [2], keep: 3 },
-      { a: { b: 1, c: 2 }, list: [1], keep: 3 },
-    ]);
-  });
-
-  it("merges a call's defaults after the file's, before the step's", async () => {
-    await run(`
-defaults:
-  params: { a: 1, b: 1, c: 1 }
-  calls:
-    ./m.ts#capture: { params: { b: 2, c: 2 } }
-tests:
-  - name: t
-    steps: [{ call: ./m.ts#capture, params: { c: 3 } }]
-`);
-
-    expect(seen.map(([, params]) => params)).toEqual([{ a: 1, b: 2, c: 3 }]);
-  });
-
-  it("keeps a call's defaults from other calls", async () => {
-    await run(`
-defaults:
-  calls: { ./m.ts#capture: { params: { db: 1 } } }
-tests:
-  - name: t
-    steps:
-      - { call: ./m.ts#add, args: [1, 2], expect: { equal: 3 } }
-      - { call: ./m.ts#capture }
-`);
-
-    expect(seen.map(([, params]) => params)).toEqual([{ db: 1 }]);
-  });
-
-  it("gives a function its call's default args", async () => {
-    const source = `
-defaults:
-  call: ./m.ts#add
-  calls: { ./m.ts#add: { args: [1, 2] } }
-tests:
-  - name: t
-    steps:
-      - expect: { equal: 3 }
-      - { args: [2, 2], expect: { equal: 4 } }
-`;
-
-    await expect(run(source)).resolves.toBeUndefined();
-  });
-
-  it("replaces a default that isn't a plain object", async () => {
-    await run(`
-fixtures:
-  a: !factory { call: ./m.ts#open, args: [a] }
-  b: !factory { call: ./m.ts#open, args: [b] }
-defaults:
-  params: { db: !fixture a }
-tests:
-  - name: t
-    steps: [{ call: ./m.ts#capture, params: { db: !fixture b } }]
-`);
-
-    expect(seen[0][1]).toEqual({ db: expect.objectContaining({ name: "b" }) });
-  });
-
-  it("takes args from defaults for a function", async () => {
-    const source = `
-defaults: { call: ./m.ts#add, args: [1, 2] }
-tests: [{ name: t, steps: [{ expect: { equal: 3 } }] }]
-`;
-
-    await expect(run(source)).resolves.toBeUndefined();
-  });
-
-  it("disposes step outputs with the factories', last first, once each", async () => {
-    await run(`
-fixtures:
-  db: !factory { call: ./m.ts#open, args: [db] }
-tests:
-  - name: t
-    steps:
-      - { call: ./m.ts#open, args: [first] }
-      - { call: ./m.ts#id, args: [!fixture db] }
-      - { call: ./m.ts#open, args: [last] }
-`);
-
-    expect(log).toEqual(["dispose last", "dispose db", "dispose first"]);
   });
 
   it("disposes step outputs when a later step fails", async () => {
@@ -277,18 +150,6 @@ tests: [{ name: t, steps: [{ call: ./m.ts#add, args: [1, 2] }] }]
     expect((error as Error).stack).toContain(at);
   });
 
-  it("passes on a factory that makes null", async () => {
-    const source = `
-fixtures:
-  none: !factory { call: ./m.ts#nothing }
-tests:
-  - name: t
-    steps: [{ call: ./m.ts#id, args: [!fixture none], expect: { equal: null } }]
-`;
-
-    await expect(run(source)).resolves.toBeUndefined();
-  });
-
   it("stops at the first failing step", async () => {
     const source = `
 tests:
@@ -300,18 +161,6 @@ tests:
 
     await expect(run(source)).rejects.toThrow("expected 3 to deeply equal 4");
     expect(log).toEqual([]);
-  });
-
-  it("gives a step the error it expected", async () => {
-    const source = `
-tests:
-  - name: t
-    steps:
-      - { id: s, call: ./m.ts#fail, expect: { throws: failed } }
-      - { call: ./m.ts#id, args: [!from s.message], expect: { equal: failed } }
-`;
-
-    await expect(run(source)).resolves.toBeUndefined();
   });
 
   it("fails on a path through nothing, at the reference", async () => {
@@ -536,30 +385,6 @@ tests:
       );
       expect((error as Error).stack).toContain(at);
       expect(log).toEqual(["before"]);
-    });
-
-    it("passes on what a todo step returned", async () => {
-      const source = `
-tests:
-  - name: t
-    steps:
-      - { id: s, call: ./m.ts#add, args: [1, 2], expect: { todo: true, equal: 4 } }
-      - { call: ./m.ts#id, args: [!from s], expect: { equal: 3 } }
-`;
-
-      await expect(run(source)).resolves.toBeUndefined();
-    });
-
-    it("passes on what a todo step threw", async () => {
-      const source = `
-tests:
-  - name: t
-    steps:
-      - { id: s, call: ./m.ts#fail, expect: { todo: true, throws: { message: other } } }
-      - { call: ./m.ts#id, args: [!from s.message], expect: { equal: failed } }
-`;
-
-      await expect(run(source)).resolves.toBeUndefined();
     });
 
     it.each([

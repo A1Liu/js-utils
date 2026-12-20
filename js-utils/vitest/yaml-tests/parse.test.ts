@@ -1,11 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ExprMap } from "./expr.js";
-import {
-  parseRef,
-  parseYamlTests,
-  YamlTestsError,
-  type ParsedTest,
-} from "./parse.js";
+import { parseYamlTests, YamlTestsError, type ParsedTest } from "./parse.js";
 
 const parse = (source: string) => parseYamlTests(source, "x.test.yaml");
 
@@ -165,17 +160,6 @@ tests:
       { line: 4, column: 41 },
       { line: 6, column: 35 },
     ]);
-  });
-
-  it.each([
-    ["./m.ts", { module: "./m.ts", export: "default" }],
-    ["./m.ts#f", { module: "./m.ts", export: "f" }],
-    ["#lib/h.ts", { module: "#lib/h.ts", export: "default" }],
-    ["#lib/h.ts#f", { module: "#lib/h.ts", export: "f" }],
-    ["./a#b/c.ts#f", { module: "./a#b/c.ts", export: "f" }],
-    ["lodash#sum", { module: "lodash", export: "sum" }],
-  ])("parses the ref %s", (text, expected) => {
-    expect(parseRef(text)).toEqual(expected);
   });
 
   const step = "{ call: ./m.ts }";

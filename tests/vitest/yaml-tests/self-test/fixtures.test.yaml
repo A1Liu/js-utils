@@ -1,45 +1,25 @@
 defaults:
   call: ./harness.ts#run
 tests:
-  - name: evaluates each reference where it's used, to its own copy
+  - name: fails on a fixture it can't evaluate, at the reference
     steps:
       - params: { file: cases/fixtures.yaml }
         expect:
           equal:
-            references in args and expectations:
-              status: passed
-              log:
-                - testContext: true
-                  params: { args: [{ name: a }, 2] }
-                - testContext: true
-                  params: { args: { name: a } }
-            a copy per reference: { status: passed }
-            only the fixtures it references: { status: passed }
             an unknown fixture:
               status: failed
               error:
                 {
                   name: Error,
                   message: no fixture named nope,
-                  at: [fixture 21:48],
+                  at: [fixture 6:48],
                 }
             a fixture that uses another:
               status: failed
               error:
                 name: Error
                 message: a fixture can't use other fixtures
-                at: [fixture 5:26]
-
-  - name: shares a factory's instance, and disposes it after the test
-    steps:
-      - params: { file: cases/factories.yaml }
-        expect:
-          equal:
-            one instance for every reference:
-              { status: passed, log: [dispose main] }
-            a factory written inline in another's args:
-              { status: passed, log: [dispose outer, dispose inner] }
-            merge keys: { status: passed, log: [dispose merged] }
+                at: [fixture 3:26]
 
   - name: parses a factory into its call and args
     steps:

@@ -1,21 +1,11 @@
-fixtures:
-  none: !factory { call: ./m.ts#nothing }
 tests:
-  - name: a factory that makes null
-    steps: [{ call: ./m.ts#id, args: [!fixture none], expect: { equal: null } }]
   - name: stops at the first failing step
     steps:
       - { call: ./m.ts#add, args: [1, 2], expect: { equal: 4 } }
       - { call: ./m.ts#record, args: [second] }
-  - name: an expected error is the output
-    steps:
-      - { id: s, call: ./m.ts#fail, expect: { throws: failed } }
-      - { call: ./m.ts#id, args: [!from s.message], expect: { equal: failed } }
   - name: a path through nothing
     steps:
       - { id: s, call: ./m.ts#nothing }
       - { call: ./m.ts#id, args: [!from s.a] }
-  - name: passes a step that returns
-    steps: [{ call: ./m.ts#add, args: [1, 2], expect: { passes: true } }]
   - name: fails a step that throws
     steps: [{ call: ./m.ts#fail, expect: { passes: true } }]

@@ -51,12 +51,6 @@ function rejection(folder: string, name: string): string {
 }
 
 const log: Array<unknown> = [];
-let current: TestContext | undefined;
-
-/** The context `run` gives the test it's running. */
-export function currentContext(): TestContext | undefined {
-  return current;
-}
 
 /** Adds `entry` to the running test's `log`. */
 export function record(entry: unknown): void {
@@ -132,7 +126,6 @@ async function outcome(
       annotations.push({ message, type });
     },
   } as unknown as TestContext;
-  current = context;
 
   const withRecords = (result: Outcome): Outcome => ({
     ...result,

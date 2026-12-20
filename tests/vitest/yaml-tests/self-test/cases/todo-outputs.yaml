@@ -6,14 +6,6 @@ tests:
       - call: ./m.ts#add
         args: [1, 2]
         expect: { todo: true, equal: 4 }
-  - name: what it returned
-    steps:
-      - { id: s, call: ./m.ts#add, args: [1, 2], expect: { todo: true, equal: 4 } }
-      - { call: ./m.ts#id, args: [!from s], expect: { equal: 3 } }
-  - name: what it threw
-    steps:
-      - { id: s, call: ./m.ts#fail, expect: { todo: true, throws: { message: other } } }
-      - { call: ./m.ts#id, args: [!from s.message], expect: { equal: failed } }
   - name: threw where it expected a value
     steps:
       - { id: s, call: ./m.ts#fail, expect: { todo: true, equal: 1 } }

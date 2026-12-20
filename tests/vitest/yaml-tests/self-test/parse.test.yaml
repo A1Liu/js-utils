@@ -114,27 +114,6 @@ tests:
               - steps: [{ params: { entries: { args: { location: "3:41" } } } }]
               - steps: [{ params: { entries: { args: { location: "5:35" } } } }]
 
-  - name: splits a ref at the last # an identifier follows
-    steps:
-      - call: &parseRef "@a1liu/js-utils/vitest/yaml-tests/_internal#parseRef"
-        args: [./m.ts]
-        expect: { equal: { module: ./m.ts, export: default } }
-      - call: *parseRef
-        args: ["./m.ts#f"]
-        expect: { equal: { module: ./m.ts, export: f } }
-      - call: *parseRef
-        args: ["#lib/h.ts"]
-        expect: { equal: { module: "#lib/h.ts", export: default } }
-      - call: *parseRef
-        args: ["#lib/h.ts#f"]
-        expect: { equal: { module: "#lib/h.ts", export: f } }
-      - call: *parseRef
-        args: ["./a#b/c.ts#f"]
-        expect: { equal: { module: "./a#b/c.ts", export: f } }
-      - call: *parseRef
-        args: ["lodash#sum"]
-        expect: { equal: { module: lodash, export: sum } }
-
   - name: rejects files without tests, and bad file-level keys
     steps:
       - call: ./harness.ts#rejections

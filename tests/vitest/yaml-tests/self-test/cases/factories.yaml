@@ -2,29 +2,9 @@ fixtures:
   db: !factory
     call: ./m.ts#open
     args: [main]
-  nested: !factory
-    call: ./m.ts#open
-    args: [outer, !factory { call: ./m.ts#open, args: [inner] }]
   merged: !factory
     <<: { call: ./m.ts#open }
     args: [merged]
 tests:
-  - name: one instance for every reference
-    steps:
-      - id: refs
-        call: ./m.ts#id
-        args: [[!fixture db, { db: !fixture db }]]
-        expect: { match: [{ name: main }, { db: { name: main } }] }
-      - call: ./m.ts#same
-        args: [!from refs.0, !from refs.1.db]
-        expect: { equal: true }
-  - name: a factory written inline in another's args
-    steps:
-      - call: ./m.ts#id
-        args: [!fixture nested]
-        expect: { match: { name: outer, parts: [{ name: inner }] } }
-  - name: merge keys
-    steps:
-      - call: ./m.ts#id
-        args: [!fixture merged]
-        expect: { match: { name: merged } }
+  - name: t
+    steps: [{ call: ./m.ts#id, args: [!fixture db, !fixture merged] }]

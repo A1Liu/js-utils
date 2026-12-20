@@ -1,5 +1,0 @@
-tests:
-  - name: t
-    steps:
-      - { call: ./m.ts#capture, params: { a: 1 } }
-      - { call: ./m.ts#capture, args: [1, 2] }

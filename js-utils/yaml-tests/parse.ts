@@ -32,11 +32,9 @@ export interface ParsedInput {
   location: Location;
 }
 
-/** A step a test runs only if it needs its output, before its first step. */
+/** A step a test runs the first time one of its steps uses its output. */
 export interface ParsedLazy extends ParsedInput {
   id: string;
-  /** The lazy steps it needs, itself or through defaults: all above it. */
-  needs: Array<string>;
 }
 
 export interface ParsedStep extends ParsedInput {
@@ -61,8 +59,6 @@ export interface ParsedTest {
   mode: "run" | "skip" | "only";
   env: Record<string, string | null>;
   steps: Array<ParsedStep>;
-  /** The lazy steps its steps need, themselves or through defaults. */
-  needs: Array<string>;
   location: Location;
 }
 
@@ -96,16 +92,6 @@ const INPUT = {
 const DEFAULTS = { ...INPUT, calls: "unknown?" } as const;
 const CALL_DEFAULTS = { args: "unknown?", params: "unknown?" } as const;
 const STEP = { ...INPUT, id: "string?", expect: "unknown?" } as const;
-/** What a test's context already has, which a lazy step's id can't shadow. */
-const CONTEXT_KEYS = [
-  "task",
-  "signal",
-  "onTestFailed",
-  "onTestFinished",
-  "skip",
-  "annotate",
-  "expect",
-];
 const TEST = {
   name: "string",
   env: "unknown?",
@@ -165,26 +151,20 @@ export function parseYamlTests(source: string, file: string): ParsedFile {
   }
   const parsed = tests.items.map((test) => parseTest(ctx, test, env));
 
-  /** What `input` needs, itself and through the defaults it gets. */
-  const needs = (input: ParsedInput): Array<string> => {
-    const call = input.call ?? defaults.call;
-    const forCall = call && defaults.calls.get(refKey(call));
-    return [...new Set([...(forCall?.lazy ?? []), ...input.lazy])];
-  };
+  // A lazy step only uses the ones above it, so none waits on itself.
   const above = new Set<string>();
   for (const step of lazy.values()) {
-    step.needs = needs(step);
-    const missing = step.needs.find((id) => !above.has(id));
+    const call = step.call ?? defaults.call;
+    const missing = (call && defaults.calls.get(refKey(call)))?.lazy.find(
+      (id) => !above.has(id),
+    );
     if (missing !== undefined) {
       reader.fail(
         step.location,
-        `lazy step ${step.id} needs ${missing} through defaults, which isn't above it`,
+        `lazy step ${step.id} uses ${missing} through defaults, which isn't above it`,
       );
     }
     above.add(step.id);
-  }
-  for (const test of parsed) {
-    test.needs = [...new Set(test.steps.flatMap(needs))];
   }
 
   const called = new Set(
@@ -205,16 +185,16 @@ function parseLazy(ctx: ParseContext, node: Node): Map<string, ParsedLazy> {
   const lazy = new Map<string, ParsedLazy>();
   for (const [id, value] of reader.expectMap(node, "lazy").entries) {
     const what = `lazy step ${id}`;
-    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(id) || CONTEXT_KEYS.includes(id)) {
+    if (!/^[A-Za-z_][\w-]*$/.test(id)) {
       reader.fail(
         reader.locate(value),
-        `a lazy step id is letters, digits and _, and not one of ${CONTEXT_KEYS.join(", ")}`,
+        "a lazy step id is letters, digits, _ and -",
       );
     }
     reader.expectShape(value, what, INPUT, { strict: true });
     ctx.lazy = new Set(lazy.keys());
     const input = parseInput(ctx, value, "lazy", what);
-    lazy.set(id, { ...input, id, needs: [] });
+    lazy.set(id, { ...input, id });
   }
   return lazy;
 }
@@ -281,7 +261,6 @@ function parseTest(
     mode: modes[0] ?? "run",
     env: { ...fileEnv, ...parseEnv(ctx, fields.env) },
     steps,
-    needs: [],
   };
 }
 

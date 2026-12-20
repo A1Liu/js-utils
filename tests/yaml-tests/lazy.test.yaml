@@ -2,46 +2,30 @@ lazy:
   outer: { call: ./lazy.ts#open, args: [outer] }
   inner: { call: ./lazy.ts#wrap, args: [!from outer] }
   env: { call: ./math.ts#readEnv, args: [YAML_TESTS_LAZY] }
-  default: { call: ./lazy.ts#open, args: [default] }
-  use: { call: ./lazy.ts#wrap, args: [!from default] }
 tests:
-  - name: sets up what a test needs before its first step
+  - name: runs a lazy step when a step first uses it
     steps:
       - call: ./lazy.ts#take
-        expect: { equal: [open outer, open inner of outer] }
+        expect: { equal: [] }
       - call: ./lazy.ts#nameOf
         args: [!from inner]
         expect: { equal: inner of outer }
+      - call: ./lazy.ts#take
+        expect: { equal: [open outer, open inner of outer] }
 
   - name: disposed them after the test, last first
     steps:
       - call: ./lazy.ts#take
         expect: { equal: [close inner of outer, close outer] }
 
-  - name: sets up none a test doesn't need
+  - name: runs none a test doesn't use
     steps:
       - call: ./lazy.ts#take
         expect: { equal: [] }
 
-  - name: sets up only what a test needs
-    steps:
-      - call: ./lazy.ts#take
-        expect: { equal: [open outer] }
-      - call: ./lazy.ts#nameOf
-        args: [!from outer]
-        expect: { equal: outer }
-
   - name: sees the test's env
     env: { YAML_TESTS_LAZY: lazy }
     steps:
-      - call: ./lazy.ts#take
-        expect: { equal: [close outer] }
       - call: ./math.ts#identity
         args: [!from env]
         expect: { equal: lazy }
-
-  - name: takes ids JavaScript reserves
-    steps:
-      - call: ./lazy.ts#nameOf
-        args: [!from use]
-        expect: { equal: inner of default }

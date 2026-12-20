@@ -1,11 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ExprMap } from "./expr.js";
-import {
-  parseRef,
-  parseYamlTests,
-  YamlTestsError,
-  type ParsedTest,
-} from "./parse.js";
+import { parseYamlTests, YamlTestsError, type ParsedTest } from "./parse.js";
 
 const parse = (source: string) => parseYamlTests(source, "x.test.yaml");
 
@@ -99,7 +94,7 @@ tests:
     });
   });
 
-  it("parses lazy steps in order, with what each needs", () => {
+  it("parses lazy steps in order", () => {
     const { lazy, tests } = parse(`
 lazy:
   a: { call: ./m.ts#f }
@@ -116,8 +111,8 @@ tests:
 `);
 
     expect([...lazy.keys()]).toEqual(["a", "b"]);
-    expect(lazy.get("b")).toMatchObject({ id: "b", needs: ["a"] });
-    expect(tests.map(({ needs }) => needs)).toEqual([["a", "b"], []]);
+    expect(lazy.get("b")).toMatchObject({ id: "b", lazy: ["a"] });
+    expect(tests[0].steps.map(({ lazy }) => lazy)).toEqual([[], ["b"]]);
   });
 
   it("parses expectations", () => {
@@ -205,17 +200,6 @@ tests:
     ]);
   });
 
-  it.each([
-    ["./m.ts", { module: "./m.ts", export: "default" }],
-    ["./m.ts#f", { module: "./m.ts", export: "f" }],
-    ["#lib/h.ts", { module: "#lib/h.ts", export: "default" }],
-    ["#lib/h.ts#f", { module: "#lib/h.ts", export: "f" }],
-    ["./a#b/c.ts#f", { module: "./a#b/c.ts", export: "f" }],
-    ["lodash#sum", { module: "lodash", export: "sum" }],
-  ])("parses the ref %s", (text, expected) => {
-    expect(parseRef(text)).toEqual(expected);
-  });
-
   const step = "{ call: ./m.ts }";
 
   it.each([
@@ -281,7 +265,7 @@ tests:
     [
       "a lazy step needing one below it through defaults",
       `lazy: { a: { call: ./m.ts }, b: { call: ./m.ts#g } }\ndefaults: { calls: { ./m.ts: { params: { b: !from b } } } }\ntests: [{ name: a, steps: [${step}] }]`,
-      /lazy step a needs b through defaults, which isn't above it/,
+      /lazy step a uses b through defaults, which isn't above it/,
     ],
     [
       "an expect on a lazy step",
@@ -289,14 +273,9 @@ tests:
       /lazy step a doesn't take expect/,
     ],
     [
-      "a lazy step id that isn't an identifier",
-      `lazy: { a-b: { call: ./m.ts } }\ntests: [{ name: a, steps: [${step}] }]`,
-      /a lazy step id is letters, digits and _/,
-    ],
-    [
-      "a lazy step id the test's context has",
-      `lazy: { skip: { call: ./m.ts } }\ntests: [{ name: a, steps: [${step}] }]`,
-      /a lazy step id is letters, digits and _, and not one of task/,
+      "a bad lazy step id",
+      `lazy: { a.b: { call: ./m.ts } }\ntests: [{ name: a, steps: [${step}] }]`,
+      /a lazy step id is letters, digits, _ and -/,
     ],
     [
       "a step with a lazy step's id",

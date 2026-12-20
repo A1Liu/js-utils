@@ -1,0 +1,59 @@
+fixtures:
+  deposits: [5, 10]
+  rows:
+    - { amount: 5 }
+    - { amount: 10 }
+  user: { name: a }
+  count: 2
+  team: { lead: !fixture user }
+tests:
+  - name: passes fixtures to steps
+    steps:
+      - id: ledger
+        call: ./ledger.ts#openLedger
+      - call: ./ledger.ts#deposit
+        args: [!from ledger, !fixture deposits]
+        expect: { match: { balance: 15 } }
+      - call: ./ledger.ts#ledgerRows
+        params: { ledger: !from ledger, rows: !fixture rows }
+
+  - name: a step that mutates its fixture
+    steps:
+      - call: ./math.ts#append
+        args: [!fixture deposits, 0]
+        expect: { equal: [5, 10, 0] }
+
+  - name: leaves the next test's copy alone
+    steps:
+      - call: ./math.ts#append
+        args: [!fixture deposits, 0]
+        expect: { equal: [5, 10, 0] }
+
+  - name: &references resolves references in args and expectations
+    steps:
+      - call: ./runner.ts#capture
+        args: [!fixture user, !fixture count]
+        expect:
+          { equal: { test: *references, params: { args: [{ name: a }, 2] } } }
+      - call: ./math.ts#identity
+        args: [{ name: a }]
+        expect: { equal: !fixture user }
+      - call: ./runner.ts#capture
+        args: !fixture user
+        expect: { equal: { test: *references, params: { args: { name: a } } } }
+
+  - name: evaluates each reference to its own copy
+    steps:
+      - id: copies
+        call: ./math.ts#identity
+        args: [[!fixture deposits, !fixture deposits]]
+        expect: { equal: [[5, 10], [5, 10]] }
+      - call: ./runner.ts#same
+        args: [!from copies.0, !from copies.1]
+        expect: { equal: false }
+
+  - name: evaluates only the fixtures a test references
+    steps:
+      - call: ./math.ts#identity
+        args: [!fixture user]
+        expect: { equal: { name: a } }

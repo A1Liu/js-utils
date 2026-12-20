@@ -43,6 +43,10 @@
       "types": "./dist/vitest/yaml-tests/postgres.d.ts",
       "import": "./dist/vitest/yaml-tests/postgres.js"
     },
+    "./vitest/yaml-tests/util": {
+      "types": "./dist/vitest/yaml-tests/util.d.ts",
+      "import": "./dist/vitest/yaml-tests/util.js"
+    },
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
@@ -70,6 +74,9 @@
       ],
       "vitest/yaml-tests/postgres": [
         "dist/vitest/yaml-tests/postgres.d.ts"
+      ],
+      "vitest/yaml-tests/util": [
+        "dist/vitest/yaml-tests/util.d.ts"
       ]
     }
   },

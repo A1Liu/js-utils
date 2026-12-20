@@ -11,7 +11,9 @@ tests:
   - name: skips a query by default
     steps:
       - params: { db: null, sql: SELECT 1 }
-      - &unreachable { call: ./postgres.ts#unreachable }
+      - &unreachable {
+          call: "@a1liu/js-utils/vitest/yaml-tests/util#unreachable",
+        }
 
   - name: skips a rows check by default
     steps:

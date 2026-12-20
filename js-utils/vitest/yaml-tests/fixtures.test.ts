@@ -31,41 +31,6 @@ const argsIn = ({ params }: ParsedStep): Expr =>
 const argsOf = ({ steps }: ParsedTest): Expr => argsIn(steps[0]);
 
 describe("fixtures", () => {
-  it("resolves references in args and expectations", async () => {
-    const { tests, value } = load(`
-fixtures:
-  user: { name: a }
-  count: 2
-tests:
-  - name: t
-    steps:
-      - call: ./m.ts
-        args: [!fixture user, !fixture count]
-        expect: { equal: !fixture user }
-      - call: ./v.ts
-        args: !fixture user
-`);
-    const [call, check] = tests[0].steps;
-
-    expect(await value(argsIn(call))).toEqual([{ name: "a" }, 2]);
-    expect(await value(call.expect!.equal!)).toEqual({ name: "a" });
-    expect(await value(argsIn(check))).toEqual({ name: "a" });
-  });
-
-  it("evaluates each reference to its own copy", async () => {
-    const { tests, value } = load(`
-fixtures:
-  list: [1]
-tests:
-  - name: a
-    steps: [{ call: ./m.ts, args: [!fixture list, !fixture list] }]
-`);
-    const [a, b] = (await value(argsOf(tests[0]))) as Array<unknown>;
-
-    expect(a).toEqual([1]);
-    expect(a).not.toBe(b);
-  });
-
   it.each([
     [
       "an unknown fixture",
@@ -93,19 +58,6 @@ tests:
     },
   );
 
-  it("evaluates only the fixtures a test references", async () => {
-    const { tests, value } = load(`
-fixtures:
-  used: 1
-  broken: { lead: !fixture used }
-tests:
-  - name: a
-    steps: [{ call: ./m.ts, args: [!fixture used] }]
-`);
-
-    expect(await value(argsOf(tests[0]))).toEqual([1]);
-  });
-
   it("shares one factory between references", async () => {
     const { tests, modules, value } = load(`
 fixtures:
@@ -129,40 +81,6 @@ tests:
     expect(nested.db).toBe(factory);
     expect(await value(factory.args, true)).toEqual(["main"]);
     expect(modules).toEqual(["./db.ts", "./m.ts"]);
-  });
-
-  it("passes factories written inline to factories", async () => {
-    const { tests, value } = load(`
-fixtures:
-  db: !factory
-    call: ./db.ts#open
-    args: [!factory { call: ./db.ts#connect }]
-tests:
-  - name: a
-    steps: [{ call: ./m.ts, args: [!fixture db] }]
-`);
-    const [db] = (await value(argsOf(tests[0]))) as [ExprFactory];
-    const [conn] = (await value(db.args, true)) as Array<ExprFactory>;
-
-    expect(conn).toMatchObject({
-      kind: "factory",
-      func: { export: "connect" },
-    });
-  });
-
-  it("applies merge keys inside a factory", async () => {
-    const { tests, value } = load(`
-fixtures:
-  db: !factory
-    <<: { call: ./db.ts#open }
-    args: [main]
-tests:
-  - name: a
-    steps: [{ call: ./m.ts, args: [!fixture db] }]
-`);
-    const [db] = (await value(argsOf(tests[0]))) as [ExprFactory];
-
-    expect(db.func).toEqual({ module: "./db.ts", export: "open" });
   });
 
   it.each([

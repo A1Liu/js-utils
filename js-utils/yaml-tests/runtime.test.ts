@@ -256,6 +256,23 @@ tests:
     await expect(run(source)).rejects.toThrow(message);
   });
 
+  it.each([
+    ["an item missing", "[3, 4]", "[3, 3]"],
+    ["an extra item", "[3, 3, 4]", "[3, 4]"],
+    ["something that isn't a list", "{ a: 1 }", "[1]"],
+  ])("fails arrayEqualsUnordered on %s", async (_, actual, expected) => {
+    const source = `
+tests:
+  - name: t
+    steps:
+      - call: ./m.ts#id
+        args: [${actual}]
+        expect: { arrayEqualsUnordered: ${expected} }
+`;
+
+    await expect(run(source)).rejects.toThrow();
+  });
+
   it("passes a step that returns, and fails one that throws", async () => {
     const source = (call: string) => `
 tests:

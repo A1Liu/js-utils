@@ -1,0 +1,35 @@
+tests:
+  - name: &capture passes a step object the test's context and its params
+    steps:
+      - call: ./runner.ts#capture
+        params: { a: 1 }
+        expect: { equal: { test: *capture, params: { a: 1 } } }
+      - call: ./runner.ts#capture
+        args: [1, 2]
+        expect: { equal: { test: *capture, params: { args: [1, 2] } } }
+
+  - name: passes a step that returns
+    steps:
+      - call: ./math.ts#add
+        args: [1, 2]
+        expect: { passes: true }
+
+  - name: uses what a todo step returned
+    steps:
+      - id: sum
+        call: ./math.ts#add
+        args: [1, 2]
+        expect: { todo: true, equal: 4 }
+      - call: ./math.ts#identity
+        args: [!from sum]
+        expect: { equal: 3 }
+
+  - name: uses what a todo step threw
+    steps:
+      - id: division
+        call: ./math.ts#divide
+        args: [1, 0]
+        expect: { todo: true, throws: { message: other } }
+      - call: ./math.ts#identity
+        args: [!from division.message]
+        expect: { equal: division by zero }

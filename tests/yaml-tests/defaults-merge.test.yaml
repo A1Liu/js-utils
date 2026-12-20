@@ -1,0 +1,16 @@
+defaults:
+  call: ./runner.ts#capture
+  params: { a: { b: 1, c: 2 }, list: [1], keep: 3 }
+tests:
+  - name: &merges merges defaults into each step, at every level
+    steps:
+      - params: { a: { c: 3 }, list: [2] }
+        expect:
+          equal:
+            test: *merges
+            params: { a: { b: 1, c: 3 }, list: [2], keep: 3 }
+      - call: ./runner.ts#capture
+        expect:
+          equal:
+            test: *merges
+            params: { a: { b: 1, c: 2 }, list: [1], keep: 3 }

@@ -1,3 +1,4 @@
+concurrent: true
 fixtures:
   chapter: { id: 42, enabled: true }
   bridged:
@@ -15,7 +16,7 @@ defaults:
   calls:
     ./steps.ts#reconcile:
       params: { db: !from db, api: !from api, checkpoint: 2025-06-01T00:00:00Z }
-    ./steps.ts#calls: { params: { api: !from api } }
+    ./steps.ts#calls: { args: [!from api] }
     "@a1liu/js-utils/yaml-tests/postgres#rows":
       params: { db: !from db, table: bridges }
 tests:
@@ -32,8 +33,8 @@ tests:
             ok: 2
             oldestUpdatedAt: 2025-02-01T00:00:00.000Z
       - call: ./steps.ts#calls
-        params:
-          calls:
+        expect:
+          equal:
             - method: POST
               path: /users
               body: { email: bo@example.org, chapter_id: 1 }
@@ -69,9 +70,8 @@ tests:
       - call: ./steps.ts#reconcile
         expect: { match: { considered: 1, ok: 1 } }
       - call: ./steps.ts#calls
-        params:
-          unordered: true
-          calls:
+        expect:
+          arrayEqualsUnordered:
             - { method: PUT, path: /users/555, body: { add_chapter_ids: [43] } }
             - { method: PUT, path: /users/555, body: { add_chapter_ids: [42] } }
 
@@ -93,8 +93,8 @@ tests:
       - call: ./steps.ts#reconcile
         expect: { match: { considered: 2, ok: 1, failed: 1 } }
       - call: ./steps.ts#calls
-        params:
-          calls:
+        expect:
+          equal:
             - { method: PUT, path: /users/555, body: { add_chapter_ids: [42] } }
             - { method: PUT, path: /users/555, body: { add_chapter_ids: [42] } }
             - method: POST
@@ -122,8 +122,8 @@ tests:
         expect:
           match: { considered: 1, oldestUpdatedAt: 2025-03-01T00:00:00.000Z }
       - call: ./steps.ts#calls
-        params:
-          calls:
+        expect:
+          equal:
             - method: POST
               path: /users
               body: { email: bo@example.org, chapter_id: 1 }
@@ -135,7 +135,7 @@ tests:
         expect:
           throws: { name: RangeError, message: rootChapterId must be positive }
       - call: ./steps.ts#calls
-        params: { calls: [] }
+        expect: { equal: [] }
 
   - name: creates a user the API deleted again
     overrides:
@@ -147,8 +147,9 @@ tests:
     steps:
       - call: ./steps.ts#reconcile
       - call: ./steps.ts#calls
-        params:
-          calls:
+        expect:
+          todo: true
+          equal:
             - { method: PUT, path: /users/555, body: { add_chapter_ids: [42] } }
             - method: POST
               path: /users
@@ -158,7 +159,6 @@ tests:
                 path: /users/1001,
                 body: { add_chapter_ids: [42] },
               }
-        expect: { todo: true, passes: true }
       - call: *rows
         params:
           rows: [{ user_id: 1, remote_id: 1001, status: ok }]

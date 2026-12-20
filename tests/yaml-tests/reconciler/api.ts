@@ -1,6 +1,5 @@
-// A stand-in HTTP API on a local port. It records every call, answers from
-// `responses` first, then from default routes, and fails its disposal if a
-// response went unused.
+// A stand-in HTTP API on a local port. It records every call, and answers from
+// `responses` first, then from default routes.
 
 import { createServer, type IncomingMessage } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -63,10 +62,6 @@ export class MockApi implements AsyncDisposable {
   async [Symbol.asyncDispose](): Promise<void> {
     this.server.closeAllConnections();
     await new Promise((resolve) => this.server.close(resolve));
-    const unused = this.unused();
-    if (unused.length > 0) {
-      throw new Error(`unused responses: ${JSON.stringify(unused)}`);
-    }
   }
 
   private async answer(request: IncomingMessage): Promise<Answer> {

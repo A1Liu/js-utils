@@ -43,6 +43,10 @@
       "types": "./dist/yaml-tests/postgres.d.ts",
       "import": "./dist/yaml-tests/postgres.js"
     },
+    "./yaml-tests/util": {
+      "types": "./dist/yaml-tests/util.d.ts",
+      "import": "./dist/yaml-tests/util.js"
+    },
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
@@ -70,6 +74,9 @@
       ],
       "yaml-tests/postgres": [
         "dist/yaml-tests/postgres.d.ts"
+      ],
+      "yaml-tests/util": [
+        "dist/yaml-tests/util.d.ts"
       ]
     }
   },

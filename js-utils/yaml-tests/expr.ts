@@ -1,9 +1,12 @@
 import { isMap, isScalar, isSeq, type Node } from "yaml";
+import { z } from "zod";
 import {
   CALL,
   FROM,
+  LOCATION,
   type Location,
   type MapNode,
+  type Read,
   type TreeReader,
 } from "./tree.js";
 
@@ -80,26 +83,21 @@ export interface ParseContext {
 /** A step id or fixture name. */
 export const ID = /^[A-Za-z_][\w-]*$/;
 
-export const INPUT = {
-  call: "string?",
-  args: "unknown?",
-  params: "unknown?",
-} as const;
+export const INPUT = z.object({
+  call: z.string().min(1).optional(),
+  args: z.unknown().optional(),
+  params: z.unknown().optional(),
+});
+
+const CALL_STEP = INPUT.extend({ call: z.string().min(1) }).strict();
 
 /** The fixtures, each parsed where only the ones above it are in scope. */
 export function parseFixtures(
   ctx: ParseContext,
-  node: Node,
+  definitions: Map<string, Node>,
 ): Map<string, Expr> {
-  const { reader } = ctx;
   const fixtures = new Map<string, Expr>();
-  for (const [name, definition] of reader.expectMap(node, "fixtures").entries) {
-    if (!ID.test(name)) {
-      reader.fail(
-        reader.locate(definition),
-        "a fixture name is letters, digits, _ and -",
-      );
-    }
+  for (const [name, definition] of definitions) {
     ctx.fixtures = new Set(fixtures.keys());
     fixtures.set(name, parseExpr(ctx, definition, "fixtures"));
   }
@@ -131,24 +129,14 @@ export function parseExpr(ctx: ParseContext, node: Node, scope: Scope): Expr {
   return { kind: "value", value, location };
 }
 
-/** A step's call and params, from a node with `call`, `args` and `params`. */
+/** A step's call and params, from what `INPUT` reads. */
 export function parseInput(
   ctx: ParseContext,
-  node: Node,
+  fields: Read<typeof INPUT>,
   scope: Scope,
   what: string,
 ): ParsedInput {
-  const fields = ctx.reader.expectShape(node, what, INPUT);
-  return inputOf(ctx, fields, ctx.reader.locate(node), scope, what);
-}
-
-function inputOf(
-  ctx: ParseContext,
-  fields: { call?: string; args?: Node; params?: Node },
-  location: Location,
-  scope: Scope,
-  what: string,
-): ParsedInput {
+  const location = fields[LOCATION];
   if (fields.args && fields.params) {
     ctx.reader.fail(location, `${what} sets both args and params`);
   }
@@ -201,13 +189,8 @@ function parseCall(
     );
   }
   const map: MapNode = { location, entries: reader.entriesOf(node) };
-  const fields = reader.readShape(
-    map,
-    CALL,
-    { ...INPUT, call: "string" },
-    { strict: true },
-  );
-  const step = inputOf(ctx, fields, location, scope, CALL);
+  const fields = reader.readShape(map, CALL, CALL_STEP);
+  const step = parseInput(ctx, fields, scope, CALL);
   return { kind: "call", step: { ...step, call: step.call! }, location };
 }
 

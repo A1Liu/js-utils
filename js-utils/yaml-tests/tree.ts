@@ -13,6 +13,22 @@ import {
   type ScalarTag,
   type YAMLMap,
 } from "yaml";
+import {
+  defaultErrorMap,
+  z,
+  ZodFirstPartyTypeKind as Kind,
+  type AnyZodObject,
+  type ArrayCardinality,
+  type ZodArray,
+  type ZodObject,
+  type ZodOptional,
+  type ZodRawShape,
+  type ZodErrorMap,
+  type ZodRecord,
+  type ZodTypeAny,
+  type UnknownKeysParam,
+  type ZodUnknown,
+} from "zod";
 
 /** 1-based, as editors and stack traces count. */
 export interface Location {
@@ -30,29 +46,36 @@ export interface ListNode {
   items: Array<Node>;
 }
 
-type FieldType = "string" | "boolean" | "unknown";
+/** Where `expectShape` puts the location of each object it reads. */
+export const LOCATION = Symbol("location");
 
-/** A field's type; `unknown` keeps the node. A trailing `?` allows it to be absent. */
-export type Field = FieldType | `${FieldType}?`;
-
-export type Shape = Record<string, Field>;
-
-type FieldValue<F> = F extends `${infer T}?`
-  ? FieldValue<T> | undefined
-  : F extends "string"
-    ? string
-    : F extends "boolean"
-      ? boolean
-      : F extends "unknown"
-        ? Node
-        : never;
-
-export interface ShapeOptions {
-  /** Fail on keys the shape doesn't name. */
-  strict?: boolean;
+export interface Located {
+  readonly [LOCATION]: Location;
 }
 
-export type Shaped<S extends Shape> = { [K in keyof S]: FieldValue<S[K]> };
+type OptionalKeys<T extends ZodRawShape> = {
+  [K in keyof T]: T[K] extends ZodOptional<ZodTypeAny> ? K : never;
+}[keyof T];
+
+type ReadObject<T extends ZodRawShape> = {
+  [K in Exclude<keyof T, OptionalKeys<T>>]: Read<T[K]>;
+} & { [K in OptionalKeys<T>]?: Read<T[K]> };
+
+/**
+ * What `expectShape` reads for `S`: `z.infer`, except `z.unknown()` keeps the
+ * node, an object is `Located`, and a record is a `Map` in the file's order.
+ */
+export type Read<S extends ZodTypeAny> = S extends ZodUnknown
+  ? Node
+  : S extends ZodOptional<infer T>
+    ? Read<T> | undefined
+    : S extends ZodObject<infer T, UnknownKeysParam>
+      ? { [K in keyof ReadObject<T>]: ReadObject<T>[K] } & Located
+      : S extends ZodArray<infer T, ArrayCardinality>
+        ? Array<Read<T>>
+        : S extends ZodRecord<infer K, infer T>
+          ? Map<z.infer<K>, Read<T>>
+          : z.infer<S>;
 
 export const CALL = "!call";
 export const FROM = "!from";
@@ -153,46 +176,102 @@ export class TreeReader {
     return this.fail(decomposed.location, `${what} must be a list`);
   }
 
-  /** The scalar `node` refers to, failing with `message` otherwise. */
-  expectScalar(node: Node, message: string): Scalar {
-    const { node: target, location } = this.resolve(node);
-    return isScalar(target) ? target : this.fail(location, message);
-  }
-
-  expectString(node: Node, what: string): string {
-    const { value } = this.expectScalar(node, `${what} must be a string`);
-    if (typeof value === "string" && value !== "") return value;
-    return this.fail(this.locate(node), `${what} must be a string`);
-  }
-
-  expectBoolean(node: Node, what: string): boolean {
-    const { value } = this.expectScalar(node, `${what} must be true or false`);
-    if (typeof value === "boolean") return value;
-    return this.fail(this.locate(node), `${what} must be true or false`);
-  }
-
   /**
-   * The map `node` refers to, with each field checked against `shape`. Fails on
-   * a missing field that isn't optional or a field of the wrong type; keys
-   * `shape` doesn't name are ignored unless `strict`.
+   * What `node` reads to as `schema`, failing where the file doesn't fit it.
+   * Objects (`strict` ones fail on keys they don't name), arrays, records,
+   * `optional` and `unknown` follow the tree; any other schema parses a
+   * scalar's value. A root object's fields are named by key, anything deeper
+   * by its path.
    */
-  expectShape<S extends Shape>(
+  expectShape<S extends ZodTypeAny>(
     node: Node,
     what: string,
-    shape: S,
-    options: ShapeOptions = {},
-  ): Shaped<S> {
-    return this.readShape(this.expectMap(node, what), what, shape, options);
+    schema: S,
+  ): Read<S> {
+    return this.read(node, what, schema, true) as Read<S>;
   }
 
   /** `expectShape`, for a map already decomposed. */
-  readShape<S extends Shape>(
+  readShape<S extends AnyZodObject>(
     map: MapNode,
     what: string,
-    shape: S,
-    { strict = false }: ShapeOptions = {},
-  ): Shaped<S> {
-    if (strict) {
+    schema: S,
+  ): Read<S> {
+    return this.readObject(map, what, schema, true) as Read<S>;
+  }
+
+  private read(
+    node: Node,
+    what: string,
+    schema: ZodTypeAny,
+    root = false,
+  ): unknown {
+    const def = schema._def;
+    switch (def.typeName as Kind) {
+      case Kind.ZodUnknown:
+        return node;
+      case Kind.ZodOptional:
+        return this.read(node, what, def.innerType, root);
+      case Kind.ZodObject:
+        return this.readObject(
+          this.expectMap(node, what),
+          what,
+          schema as AnyZodObject,
+          root,
+        );
+      case Kind.ZodArray: {
+        if (def.maxLength || def.exactLength) {
+          unsupported("array lengths other than min");
+        }
+        const { items, location } = this.expectList(node, what);
+        const min: { value: number; message?: string } | null = def.minLength;
+        if (min && items.length < min.value) {
+          this.fail(
+            location,
+            min.message ??
+              (min.value === 1
+                ? `${what} must not be empty`
+                : `${what} needs at least ${min.value} items`),
+          );
+        }
+        return items.map((item, index) =>
+          this.read(item, `${what}[${index}]`, def.type),
+        );
+      }
+      case Kind.ZodRecord: {
+        const { entries } = this.expectMap(node, what);
+        const result = new Map<unknown, unknown>();
+        for (const [key, value] of entries) {
+          result.set(
+            this.parse(value, `a key of ${what}`, def.keyType, key),
+            this.read(value, `${what}[${key}]`, def.valueType),
+          );
+        }
+        return result;
+      }
+      default: {
+        const { node: target } = this.resolve(node);
+        if (isScalar(target)) {
+          return this.parse(node, what, schema, target.value);
+        }
+        // For zod's message; the schema can't take a container here.
+        this.parse(node, what, schema, isMap(target) ? {} : []);
+        return unsupported(`${def.typeName} that takes a map or a list`);
+      }
+    }
+  }
+
+  private readObject(
+    map: MapNode,
+    what: string,
+    schema: AnyZodObject,
+    root: boolean,
+  ): unknown {
+    const { unknownKeys, catchall } = schema._def;
+    if (unknownKeys === "passthrough") unsupported("passthrough");
+    if (catchall._def.typeName !== Kind.ZodNever) unsupported("catchall");
+    const shape = schema.shape as ZodRawShape;
+    if (unknownKeys === "strict") {
       for (const [key, value] of map.entries) {
         if (!Object.hasOwn(shape, key)) {
           this.fail(this.locate(value), `${what} doesn't take ${key}`);
@@ -202,26 +281,32 @@ export class TreeReader {
 
     const fields: Record<string, unknown> = {};
     for (const [key, field] of Object.entries(shape)) {
-      const optional = field.endsWith("?");
       const value = map.entries.get(key);
-      if (value === undefined) {
-        if (!optional) this.fail(map.location, `${what} needs ${key}`);
+      if (value !== undefined) {
+        fields[key] = this.read(value, root ? key : `${what}.${key}`, field);
         continue;
       }
-      fields[key] = this.expectField(
-        value,
-        (optional ? field.slice(0, -1) : field) as FieldType,
-        key,
-      );
+      if (field._def.typeName === Kind.ZodOptional) continue;
+      const absent = CONTAINERS.has(field._def.typeName)
+        ? undefined
+        : field.safeParse(undefined);
+      if (!absent?.success) this.fail(map.location, `${what} needs ${key}`);
+      if (absent.data !== undefined) fields[key] = absent.data;
     }
-    return fields as Shaped<S>;
+    Object.defineProperty(fields, LOCATION, { value: map.location });
+    return fields;
   }
 
-  private expectField(node: Node, type: FieldType, what: string): unknown {
-    if (type === "unknown") return node;
-    return type === "string"
-      ? this.expectString(node, what)
-      : this.expectBoolean(node, what);
+  /** `value` parsed by `schema`, failing at `node` otherwise. */
+  private parse(
+    node: Node,
+    what: string,
+    schema: ZodTypeAny,
+    value: unknown,
+  ): unknown {
+    const result = schema.safeParse(value, { errorMap: messages(what) });
+    if (result.success) return result.data;
+    return this.fail(this.locate(node), result.error.issues[0].message);
   }
 
   /** `map`'s entries, with merge keys applied. Explicit keys win. */
@@ -273,4 +358,76 @@ export class TreeReader {
     empty.range = parent.range;
     return empty;
   }
+}
+
+const CONTAINERS = new Set<string>([
+  Kind.ZodUnknown,
+  Kind.ZodOptional,
+  Kind.ZodObject,
+  Kind.ZodArray,
+  Kind.ZodRecord,
+]);
+
+const EXPECTED: Record<string, string> = {
+  string: "a string",
+  number: "a number",
+  boolean: "true or false",
+  null: "null",
+};
+
+/**
+ * zod's messages for a value, in the reader's style. A message the schema
+ * sets itself wins.
+ */
+const messages =
+  (what: string): ZodErrorMap =>
+  (issue, ctx) => {
+    const { defaultError } = ctx;
+    if (defaultError !== defaultErrorMap(issue, ctx).message) {
+      return { message: defaultError };
+    }
+    switch (issue.code) {
+      case "invalid_type":
+        return {
+          message: `${what} must be ${EXPECTED[issue.expected] ?? issue.expected}`,
+        };
+      case "invalid_enum_value":
+        return {
+          message: `${what} must be one of ${issue.options.join(", ")}`,
+        };
+      case "invalid_literal":
+        return { message: `${what} must be ${JSON.stringify(issue.expected)}` };
+      case "invalid_union": {
+        const expected = issue.unionErrors.flatMap(({ issues: [first] }) =>
+          first?.code === "invalid_type"
+            ? [EXPECTED[first.expected] ?? first.expected]
+            : [],
+        );
+        if (expected.length === issue.unionErrors.length) {
+          return { message: `${what} must be ${expected.join(" or ")}` };
+        }
+        break;
+      }
+      case "invalid_string":
+        if (issue.validation === "regex") {
+          return { message: `${what} doesn't match its pattern` };
+        }
+        break;
+      case "too_small":
+        if (issue.type === "string") {
+          return {
+            message:
+              issue.minimum === 1
+                ? `${what} must not be empty`
+                : `${what} needs at least ${issue.minimum} characters`,
+          };
+        }
+        break;
+    }
+    return { message: `${what}: ${defaultError}` };
+  };
+
+/** For schema parts `expectShape` would otherwise misread or ignore. */
+function unsupported(part: string): never {
+  throw new Error(`expectShape doesn't take ${part}`);
 }

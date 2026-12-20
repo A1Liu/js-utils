@@ -282,7 +282,19 @@ a:
       /x\.yaml:1:13: a key of a must match/,
     ],
     [
-      "an error inside an alias, at the alias",
+      "a required unknown",
+      "a: { b: 1 }",
+      z.object({ b: z.unknown(), c: z.unknown() }),
+      /x\.yaml:1:4: a needs c/,
+    ],
+    [
+      "an alias to the wrong type, at the alias",
+      "base: &base 1\na: { b: *base }",
+      z.object({ b: z.object({}) }),
+      /x\.yaml:2:9: expected a map or a list/,
+    ],
+    [
+      "an error inside an anchored node, at that node",
       "base: &base { c: 1 }\na: { b: *base }",
       z.object({ b: z.object({ c: z.string() }) }),
       /x\.yaml:1:18: b\.c must be a string/,
@@ -298,14 +310,31 @@ a:
     );
   });
 
+  it("matches a global regex the same way every time", () => {
+    const { reader, root } = read("a: { ab: 1, ac: 2 }\n");
+    const schema = z.record(z.string().regex(/^a/g), z.unknown());
+
+    expect([...reader.expectShape(at(root, "a"), "a", schema).keys()]).toEqual([
+      "ab",
+      "ac",
+    ]);
+  });
+
   it.each([
-    ["a number", z.object({ b: z.number().optional() }), /ZodNumber/],
-    ["a passthrough object", z.object({}).passthrough(), /passthrough/],
-    ["a string check", z.object({ b: z.string().min(2) }), /string min/],
-    ["an array max", z.array(z.unknown()).max(2), /other than min/],
-    ["a union", z.union([z.string(), z.boolean()]), /ZodUnion/],
-  ])("expectShape throws on a schema with %s", (_, schema, message) => {
-    const { reader, root } = read("a: {}\n");
+    ["a number", "a: { b: 1 }", z.object({ b: z.number() }), /ZodNumber/],
+    ["passthrough", "a: {}", z.object({}).passthrough(), /passthrough/],
+    ["a catchall", "a: {}", z.object({}).catchall(z.string()), /catchall/],
+    [
+      "a string check",
+      "a: { b: xyz }",
+      z.object({ b: z.string().min(2) }),
+      /string min/,
+    ],
+    ["an array max", "a: [1]", z.array(z.unknown()).max(2), /other than min/],
+    ["enum keys", "a: {}", z.record(z.enum(["k"]), z.unknown()), /ZodEnum/],
+    ["a union", "a: {}", z.union([z.string(), z.boolean()]), /ZodUnion/],
+  ])("expectShape throws on %s", (_, source, schema, message) => {
+    const { reader, root } = read(source);
 
     expect(() => reader.expectShape(at(root, "a"), "a", schema)).toThrow(
       message,

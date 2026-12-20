@@ -204,7 +204,6 @@ export class TreeReader {
     what: string,
     schema: S,
   ): Read<S> {
-    checkSupported(schema);
     return this.read(node, what, schema, true) as Read<S>;
   }
 
@@ -214,7 +213,6 @@ export class TreeReader {
     what: string,
     schema: S,
   ): Read<S> {
-    checkSupported(schema);
     return this.readObject(map, what, schema, true) as Read<S>;
   }
 
@@ -260,6 +258,9 @@ export class TreeReader {
           root,
         );
       case Kind.ZodArray: {
+        if (def.maxLength || def.exactLength) {
+          unsupported("array lengths other than min");
+        }
         const { items, location } = this.expectList(node, what);
         const min: { value: number; message?: string } | null = def.minLength;
         if (min && items.length < min.value) {
@@ -276,6 +277,9 @@ export class TreeReader {
         );
       }
       case Kind.ZodRecord: {
+        if (def.keyType._def.typeName !== Kind.ZodString) {
+          unsupported(`${def.keyType._def.typeName} record keys`);
+        }
         const { entries } = this.expectMap(node, what);
         const result = new Map<string, unknown>();
         for (const [key, value] of entries) {
@@ -285,7 +289,7 @@ export class TreeReader {
         return result;
       }
       default:
-        throw new Error(`expectShape doesn't take ${def.typeName}`);
+        return unsupported(def.typeName);
     }
   }
 
@@ -295,8 +299,11 @@ export class TreeReader {
     schema: AnyZodObject,
     root: boolean,
   ): unknown {
+    const { unknownKeys, catchall } = schema._def;
+    if (unknownKeys === "passthrough") unsupported("passthrough");
+    if (catchall._def.typeName !== Kind.ZodNever) unsupported("catchall");
     const shape = schema.shape as ZodRawShape;
-    if (schema._def.unknownKeys === "strict") {
+    if (unknownKeys === "strict") {
       for (const [key, value] of map.entries) {
         if (!Object.hasOwn(shape, key)) {
           this.fail(this.locate(value), `${what} doesn't take ${key}`);
@@ -308,8 +315,9 @@ export class TreeReader {
     for (const [key, field] of Object.entries(shape)) {
       const value = map.entries.get(key);
       if (value === undefined) {
-        if (!field.isOptional())
+        if (field._def.typeName !== Kind.ZodOptional) {
           this.fail(map.location, `${what} needs ${key}`);
+        }
         continue;
       }
       fields[key] = this.read(value, root ? key : `${what}.${key}`, field);
@@ -326,7 +334,9 @@ export class TreeReader {
     def: z.ZodStringDef,
   ): string {
     for (const check of def.checks) {
-      if (check.kind === "regex" && !check.regex.test(value)) {
+      if (check.kind !== "regex") unsupported(`string ${check.kind}`);
+      check.regex.lastIndex = 0;
+      if (!check.regex.test(value)) {
         this.fail(
           this.locate(node),
           check.message ?? `${what} must match ${check.regex}`,
@@ -387,60 +397,7 @@ export class TreeReader {
   }
 }
 
-const checked = new WeakSet<ZodTypeAny>();
-
-/** Throws on the parts of `schema` that `expectShape` can't read. */
-function checkSupported(schema: ZodTypeAny): void {
-  if (checked.has(schema)) return;
-  const def = schema._def;
-  const unsupported = (part: string): never => {
-    throw new Error(`expectShape doesn't take ${part}`);
-  };
-  switch (def.typeName as Kind) {
-    case Kind.ZodUnknown:
-    case Kind.ZodBoolean:
-    case Kind.ZodEnum:
-      break;
-    case Kind.ZodLiteral:
-      if (typeof def.value === "bigint" || typeof def.value === "symbol") {
-        unsupported(`a ${typeof def.value} literal`);
-      }
-      break;
-    case Kind.ZodString:
-      checkStringChecks(def);
-      break;
-    case Kind.ZodOptional:
-      checkSupported(def.innerType);
-      break;
-    case Kind.ZodObject:
-      if (def.unknownKeys === "passthrough") unsupported("passthrough");
-      if (def.catchall._def.typeName !== Kind.ZodNever) {
-        unsupported("catchall");
-      }
-      Object.values((schema as AnyZodObject).shape as ZodRawShape).forEach(
-        checkSupported,
-      );
-      break;
-    case Kind.ZodArray:
-      if (def.maxLength || def.exactLength) {
-        unsupported("array lengths other than min");
-      }
-      checkSupported(def.type);
-      break;
-    case Kind.ZodRecord:
-      if (def.keyType._def.typeName !== Kind.ZodString) {
-        unsupported(`${def.keyType._def.typeName} record keys`);
-      }
-      checkStringChecks(def.keyType._def);
-      checkSupported(def.valueType);
-      break;
-    default:
-      unsupported(def.typeName);
-  }
-  checked.add(schema);
-}
-
-function checkStringChecks(def: z.ZodStringDef): void {
-  const other = def.checks.find(({ kind }) => kind !== "regex");
-  if (other) throw new Error(`expectShape doesn't take string ${other.kind}`);
+/** For schema parts `expectShape` would otherwise misread or ignore. */
+function unsupported(part: string): never {
+  throw new Error(`expectShape doesn't take ${part}`);
 }

@@ -125,7 +125,7 @@ export function parseYamlTests(source: string, file: string): ParsedFile {
   const fixtures = root.fixtures
     ? parseFixtures(ctx, root.fixtures)
     : new Map<string, Expr>();
-  const defaults = root.defaults
+  const defaults: ParsedDefaults = root.defaults
     ? parseDefaults(ctx, root.defaults)
     : { location: reader.locate(doc.contents), calls: new Map() };
   const env = parseEnv(ctx, root.env);

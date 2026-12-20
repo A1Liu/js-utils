@@ -1,0 +1,3 @@
+fixtures: { a: 1, b: 2 }
+tests: [{ name: t, overrides: { a: !from b }, steps: [{ call: ./m.ts }] }]
+expect: { throws: "an-override-using-a-fixture-below-the-one-it-replaces.yaml:2:42: no fixture above has name b" }

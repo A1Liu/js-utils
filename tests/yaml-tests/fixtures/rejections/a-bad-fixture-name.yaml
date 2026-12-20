@@ -1,0 +1,3 @@
+fixtures: { a.b: 1 }
+tests: [{ name: t, steps: [{ call: ./m.ts }] }]
+expect: { throws: "a-bad-fixture-name.yaml:1:18: a fixture name is letters, digits, _ and -" }

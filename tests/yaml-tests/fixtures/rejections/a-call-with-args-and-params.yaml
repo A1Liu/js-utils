@@ -1,0 +1,4 @@
+fixtures:
+  f: !call { call: ./f.ts, args: [], params: {} }
+tests: [{ name: t, steps: [{ call: ./m.ts }] }]
+expect: { throws: "a-call-with-args-and-params.yaml:2:12: !call sets both args and params" }

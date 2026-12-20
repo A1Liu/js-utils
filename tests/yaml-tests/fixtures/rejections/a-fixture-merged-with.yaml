@@ -1,0 +1,4 @@
+fixtures:
+  base: { a: 1 }
+tests: [{ name: t, steps: [{ call: ./m.ts, args: [{ <<: !from base }] }] }]
+expect: { throws: "a-fixture-merged-with.yaml:3:63: a merge takes maps" }

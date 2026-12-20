@@ -1,0 +1,4 @@
+fixtures:
+  f: !call { args: [] }
+tests: [{ name: t, steps: [{ call: ./m.ts }] }]
+expect: { throws: "a-call-without-a-call.yaml:2:12: !call needs call" }

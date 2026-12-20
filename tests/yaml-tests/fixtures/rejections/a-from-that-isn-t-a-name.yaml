@@ -1,0 +1,2 @@
+tests: [{ name: t, steps: [{ call: ./m.ts, args: !from [a] }] }]
+expect: { throws: "a-from-that-isn-t-a-name.yaml:1:50: !from takes a step id or fixture name" }

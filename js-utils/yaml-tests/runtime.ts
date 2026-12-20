@@ -26,13 +26,35 @@ type Checks = Array<["equal" | "match", unknown]>;
 
 export function defineYamlTests(file: string, modules: Modules): void {
   const parsed = parseYamlTests(readFileSync(file, "utf8"), file);
-  const order = parsed.concurrent ? test.concurrent : test.sequential;
+  const order = parsed.concurrency > 1 ? test.concurrent : test.sequential;
+  const slot = limiter(parsed.concurrency);
   for (const spec of parsed.tests) {
     const register = spec.mode === "run" ? order : order[spec.mode];
     register(spec.name, (context) =>
-      runTest(file, spec, parsed, modules, context),
+      slot(() => runTest(file, spec, parsed, modules, context)),
     );
   }
+}
+
+/**
+ * Runs at most `max` of the calls it's given at once, the rest in turn, since
+ * vitest's own limit is for every file.
+ */
+function limiter(max: number) {
+  let running = 0;
+  const waiting: Array<() => void> = [];
+  return async <T>(run: () => Promise<T>): Promise<T> => {
+    if (running < max) running += 1;
+    else await new Promise<void>((start) => waiting.push(start));
+    try {
+      return await run();
+    } finally {
+      // A waiting call takes this one's place rather than its count.
+      const next = waiting.shift();
+      if (next) next();
+      else running -= 1;
+    }
+  };
 }
 
 /**

@@ -328,13 +328,23 @@ tests:
     ],
     [
       "a concurrent file's test with env",
-      "concurrent: true\ntests: [{ name: a, env: { A: a }, steps: [{ call: ./m.ts }] }]",
-      /x\.test\.yaml:2:9: a concurrent file's tests can't set env/,
+      "concurrency: { max: 2 }\ntests: [{ name: a, env: { A: a }, steps: [{ call: ./m.ts }] }]",
+      /x\.test\.yaml:2:9: tests that run at once can't set env/,
     ],
     [
       "a concurrent file with env",
-      "concurrent: true\nenv: { A: a }\ntests: [{ name: a, steps: [{ call: ./m.ts }] }]",
-      /a concurrent file's tests can't set env/,
+      "concurrency: { max: 2 }\nenv: { A: a }\ntests: [{ name: a, steps: [{ call: ./m.ts }] }]",
+      /tests that run at once can't set env/,
+    ],
+    [
+      "a max of 0",
+      "concurrency: { max: 0 }\ntests: [{ name: a, steps: [{ call: ./m.ts }] }]",
+      /x\.test\.yaml:1:21: max must be a whole number, 1 or more/,
+    ],
+    [
+      "a concurrency without max",
+      "concurrency: {}\ntests: [{ name: a, steps: [{ call: ./m.ts }] }]",
+      /concurrency needs max/,
     ],
     [
       "a test's key on a step",

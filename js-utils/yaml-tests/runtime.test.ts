@@ -286,6 +286,91 @@ tests:
     await expect(run(source("call: ./m.ts#fail"))).rejects.toThrow("failed");
   });
 
+  describe("with lazy steps", () => {
+    it("runs one once, when a step first uses it", async () => {
+      await run(`
+lazy:
+  logged: { call: ./m.ts#record, args: [lazy] }
+tests:
+  - name: t
+    steps:
+      - { call: ./m.ts#record, args: [first] }
+      - { call: ./m.ts#id, args: [!from logged], expect: { equal: 2 } }
+      - { call: ./m.ts#id, args: [!from logged], expect: { equal: 2 } }
+`);
+
+      expect(log).toEqual(["first", "lazy"]);
+    });
+
+    it("runs none that no step needs", async () => {
+      await run(`
+lazy:
+  logged: { call: ./m.ts#record, args: [lazy] }
+tests: [{ name: t, steps: [{ call: ./m.ts#record, args: [first] }] }]
+`);
+
+      expect(log).toEqual(["first"]);
+    });
+
+    it("gives one the outputs of those above it", async () => {
+      const source = `
+lazy:
+  a: { call: ./m.ts#id, args: [{ x: 1 }] }
+  b: { call: ./m.ts#id, args: [!from a.x] }
+tests:
+  - name: t
+    steps: [{ call: ./m.ts#id, args: [!from b], expect: { equal: 1 } }]
+`;
+
+      await expect(run(source)).resolves.toBeUndefined();
+    });
+
+    it("gives one its call's defaults", async () => {
+      const source = `
+lazy:
+  captured: { call: ./m.ts#capture }
+defaults:
+  calls: { ./m.ts#capture: { params: { db: 1 } } }
+tests:
+  - name: t
+    steps:
+      - call: ./m.ts#id
+        args: [!from captured]
+        expect: { equal: { db: 1 } }
+`;
+
+      await expect(run(source)).resolves.toBeUndefined();
+    });
+
+    it("disposes its output with the test's, last first", async () => {
+      await run(`
+lazy:
+  opened: { call: ./m.ts#open, args: [lazy] }
+tests:
+  - name: t
+    steps:
+      - { call: ./m.ts#open, args: [step] }
+      - { call: ./m.ts#id, args: [!from opened] }
+`);
+
+      expect(log).toEqual(["dispose lazy", "dispose step"]);
+    });
+
+    it("fails the test at the lazy step that throws", async () => {
+      const source = `
+lazy:
+  bad: { call: ./m.ts#fail }
+tests:
+  - name: t
+    steps: [{ call: ./m.ts#id, args: [!from bad] }]
+`;
+      const error = await run(source).catch((error: Error) => error);
+
+      expect((error as Error).message).toBe("failed");
+      expect((error as Error).stack).toContain("at bad (x.test.yaml:3:8)");
+    });
+  });
+
   describe("with todo", () => {
     it.each([
       [

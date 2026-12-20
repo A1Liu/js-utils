@@ -1,0 +1,31 @@
+lazy:
+  outer: { call: ./lazy.ts#open, args: [outer] }
+  inner: { call: ./lazy.ts#wrap, args: [!from outer] }
+  env: { call: ./math.ts#readEnv, args: [YAML_TESTS_LAZY] }
+tests:
+  - name: runs a lazy step when a step first uses it
+    steps:
+      - call: ./lazy.ts#take
+        expect: { equal: [] }
+      - call: ./lazy.ts#nameOf
+        args: [!from inner]
+        expect: { equal: inner of outer }
+      - call: ./lazy.ts#take
+        expect: { equal: [open outer, open inner of outer] }
+
+  - name: disposed them after the test, last first
+    steps:
+      - call: ./lazy.ts#take
+        expect: { equal: [close inner of outer, close outer] }
+
+  - name: runs none a test doesn't use
+    steps:
+      - call: ./lazy.ts#take
+        expect: { equal: [] }
+
+  - name: sees the test's env
+    env: { YAML_TESTS_LAZY: lazy }
+    steps:
+      - call: ./math.ts#identity
+        args: [!from env]
+        expect: { equal: lazy }

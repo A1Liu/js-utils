@@ -94,6 +94,27 @@ tests:
     });
   });
 
+  it("parses lazy steps in order", () => {
+    const { lazy, tests } = parse(`
+lazy:
+  a: { call: ./m.ts#f }
+  b: { call: ./m.ts#g, args: [!from a.x] }
+defaults:
+  calls: { ./m.ts#h: { params: { a: !from a } } }
+tests:
+  - name: t
+    steps:
+      - { call: ./m.ts#h }
+      - { call: ./m.ts#g, args: [!from b] }
+  - name: u
+    steps: [{ call: ./m.ts#f }]
+`);
+
+    expect([...lazy.keys()]).toEqual(["a", "b"]);
+    expect(lazy.get("b")).toMatchObject({ id: "b", lazy: ["a"] });
+    expect(tests[0].steps.map(({ lazy }) => lazy)).toEqual([[], ["b"]]);
+  });
+
   it("parses expectations", () => {
     const { tests } = parse(`
 tests:
@@ -219,12 +240,47 @@ tests:
     [
       "a step output in a call's defaults",
       `defaults: { calls: { ./m.ts: { params: { a: !from s } } } }\ntests: [{ name: a, steps: [${step}] }]`,
-      /!from only works in a test's steps/,
+      /no lazy step has id s/,
     ],
     [
       "a step output in defaults",
       `defaults: { params: { a: !from s } }\ntests: [{ name: a, steps: [${step}] }]`,
-      /!from only works in a test's steps/,
+      /!from doesn't work in the file's defaults/,
+    ],
+    [
+      "a lazy step in the file's defaults",
+      `lazy: { a: { call: ./m.ts } }\ndefaults: { params: { a: !from a } }\ntests: [{ name: a, steps: [${step}] }]`,
+      /x\.test\.yaml:2:32: !from doesn't work in the file's defaults/,
+    ],
+    [
+      "a lazy step below",
+      `lazy: { a: { call: ./m.ts, args: [!from b] }, b: { call: ./m.ts } }\ntests: [{ name: a, steps: [${step}] }]`,
+      /no lazy step above has id b/,
+    ],
+    [
+      "a lazy step's own output",
+      `lazy: { a: { call: ./m.ts, args: [!from a] } }\ntests: [{ name: a, steps: [${step}] }]`,
+      /no lazy step above has id a/,
+    ],
+    [
+      "a lazy step needing one below it through defaults",
+      `lazy: { a: { call: ./m.ts }, b: { call: ./m.ts#g } }\ndefaults: { calls: { ./m.ts: { params: { b: !from b } } } }\ntests: [{ name: a, steps: [${step}] }]`,
+      /lazy step a uses b through defaults, which isn't above it/,
+    ],
+    [
+      "an expect on a lazy step",
+      `lazy: { a: { call: ./m.ts, expect: { equal: 1 } } }\ntests: [{ name: a, steps: [${step}] }]`,
+      /lazy step a doesn't take expect/,
+    ],
+    [
+      "a bad lazy step id",
+      `lazy: { a.b: { call: ./m.ts } }\ntests: [{ name: a, steps: [${step}] }]`,
+      /a lazy step id is letters, digits, _ and -/,
+    ],
+    [
+      "a step with a lazy step's id",
+      `lazy: { s: { call: ./m.ts } }\ntests: [{ name: a, steps: [{ id: s, call: ./m.ts }] }]`,
+      /a lazy step has id s too/,
     ],
     [
       "an empty expect",
@@ -269,22 +325,22 @@ tests:
     [
       "an unknown step",
       "tests: [{ name: t, steps: [{ call: ./m.ts, args: [!from s] }] }]",
-      /x\.test\.yaml:1:57: no earlier step has id s/,
+      /x\.test\.yaml:1:57: no earlier step or lazy step has id s/,
     ],
     [
       "a later step",
       "tests: [{ name: t, steps: [{ call: ./m.ts, args: [!from s] }, { id: s, call: ./m.ts }] }]",
-      /no earlier step has id s/,
+      /no earlier step or lazy step has id s/,
     ],
     [
       "a step's own output",
       "tests: [{ name: t, steps: [{ id: s, call: ./m.ts, args: [!from s] }] }]",
-      /no earlier step has id s/,
+      /no earlier step or lazy step has id s/,
     ],
     [
       "a step output in a fixture",
       `fixtures: { a: [!from s] }\ntests: [{ name: t, steps: [${step}] }]`,
-      /!from only works in a test's steps/,
+      /!from doesn't work in fixtures/,
     ],
     [
       "a misspelled key on a step",

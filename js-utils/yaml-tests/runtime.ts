@@ -35,11 +35,18 @@ export function defineYamlTests(file: string, modules: Modules): void {
   }
 }
 
-/** Runs one parsed test, throwing what fails it. */
+/**
+ * Runs one parsed test, throwing what fails it. A lazy step runs the first
+ * time a step uses its output.
+ */
 export async function runTest(
   file: string,
   spec: ParsedTest,
-  { fixtures, defaults }: Pick<ParsedFile, "fixtures" | "defaults">,
+  {
+    fixtures,
+    lazy,
+    defaults,
+  }: Pick<ParsedFile, "fixtures" | "lazy" | "defaults">,
   modules: Modules,
   test: TestContext,
 ): Promise<void> {
@@ -50,25 +57,29 @@ export async function runTest(
     if (dispose && !disposals.has(value)) disposals.set(value, dispose);
     return dispose !== undefined;
   };
-  const env = environment(file, fixtures, modules, disposeLater);
+  const execute = async (step: ParsedStep): Promise<unknown> => {
+    const invoke = await prepare(step, defaults, env, modules, test);
+    const checks: Checks = [];
+    for (const kind of ["equal", "match"] as const) {
+      const expr = step.expect?.[kind];
+      if (expr) checks.push([kind, await evaluate(expr, env)]);
+    }
+    return runStep(file, step, invoke, checks, test, disposeLater);
+  };
+  const lazyOutputs = new Map<string, Promise<unknown>>();
+  const env = environment(file, fixtures, modules, disposeLater, (id) => {
+    let output = lazyOutputs.get(id);
+    if (!output) {
+      output = execute(lazy.get(id)!);
+      lazyOutputs.set(id, output);
+    }
+    return output;
+  });
 
   const errors: Array<unknown> = [];
   try {
     for (const step of spec.steps) {
-      const invoke = await prepare(step, defaults, env, modules, test);
-      const checks: Checks = [];
-      for (const kind of ["equal", "match"] as const) {
-        const expr = step.expect?.[kind];
-        if (expr) checks.push([kind, await evaluate(expr, env)]);
-      }
-      const output = await runStep(
-        file,
-        step,
-        invoke,
-        checks,
-        test,
-        disposeLater,
-      );
+      const output = await execute(step);
       if (step.id !== undefined) env.outputs.set(step.id, output);
     }
   } catch (error) {
@@ -282,6 +293,8 @@ export interface Env {
   factory(expr: ExprFactory): Promise<unknown>;
   /** Each earlier step's output, by id. */
   outputs: Map<string, unknown>;
+  /** A lazy step's output, from running it the first time it's needed. */
+  lazy(id: string): Promise<unknown>;
 }
 
 /**
@@ -326,7 +339,9 @@ export async function evaluate(
     case "factory":
       return env.factory(expr);
     case "from": {
-      let value = env.outputs.get(expr.id);
+      let value = env.outputs.has(expr.id)
+        ? env.outputs.get(expr.id)
+        : await env.lazy(expr.id);
       if (value instanceof NoOutput) {
         const message = `${expr.id} has no output: ${value.reason}, and its expect is todo`;
         return at(env.file, "from", expr.location, async () => {
@@ -369,6 +384,7 @@ function environment(
   fixtures: ReadonlyMap<string, Expr>,
   modules: Modules,
   disposeLater: DisposeLater,
+  lazy: (id: string) => Promise<unknown>,
 ): Env {
   const instances = new Map<ExprFactory, Promise<unknown>>();
 
@@ -399,6 +415,7 @@ function environment(
       return instance;
     },
     outputs: new Map(),
+    lazy,
   };
   return env;
 }

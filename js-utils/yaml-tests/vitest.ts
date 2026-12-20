@@ -15,6 +15,10 @@
 //     db: !factory               # called once per test, disposed after it
 //       call: ./db.ts#open       # returns a Disposable, AsyncDisposable or null
 //       args: [test]
+//   lazy:                        # run the first time a step uses its output
+//     seeded:                    # with `!from`; it can use the ones above it
+//       call: ./rows.ts#seed
+//       params: { db: !fixture db }
 //   defaults:                    # merged into each step's call and params
 //     call: ./math.ts#add
 //     calls:                     # then into the params of the steps calling each
@@ -26,12 +30,12 @@
 //           args: [1, !fixture big]
 //           expect: { equal: 1000001 }   # also `match:`, `throws:`, `passes:`
 //         - call: ./rows.ts#rows # a `Step` export gets `run(context, params)`
-//           params: { rows: [!from sum] }
+//           params: { rows: [!from sum, !from seeded] }
 //         - args: [0.1, 0.2]     # a known bug: passes until `expect` holds
 //           expect: { todo: true, equal: 0.3 }
 //
-// `args: x` is `params: { args: x }`. A step's Disposable output is disposed
-// after the test, with the factories', last first. Paths are relative to the
+// `args: x` is `params: { args: x }`. A step's Disposable output, lazy or
+// not, is disposed after the test, with the factories', last first. Paths are relative to the
 // YAML file. See `parse.ts` for the full shape and `types.ts` for `Step`.
 
 import { extname } from "node:path";

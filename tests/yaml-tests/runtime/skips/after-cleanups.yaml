@@ -1,0 +1,40 @@
+fixtures:
+  db: !call { call: ../../cases.ts#open, args: [db] }
+tests:
+  - name: a step
+    steps: [{ call: ../../cases.ts#id, args: [!from db] }, { call: ../../cases.ts#skipping }]
+  - name: a step expecting a throw
+    steps: [{ call: ../../cases.ts#id, args: [!from db] }, { call: ../../cases.ts#skipping, expect: { throws: true } }]
+  - name: a todo step
+    steps: [{ call: ../../cases.ts#id, args: [!from db] }, { call: ../../cases.ts#skipping, expect: { todo: true, equal: 1 } }]
+  - name: a todo step expecting a throw
+    steps: [{ call: ../../cases.ts#id, args: [!from db] }, { call: ../../cases.ts#skipping, expect: { todo: true, throws: true } }]
+  - name: a todo step expecting to pass
+    steps: [{ call: ../../cases.ts#id, args: [!from db] }, { call: ../../cases.ts#skipping, expect: { todo: true, passes: true } }]
+expect:
+  equal:
+    a step:
+      status: skipped
+      note: no database
+      log:
+        - dispose db
+    a step expecting a throw:
+      status: skipped
+      note: no database
+      log:
+        - dispose db
+    a todo step:
+      status: skipped
+      note: no database
+      log:
+        - dispose db
+    a todo step expecting a throw:
+      status: skipped
+      note: no database
+      log:
+        - dispose db
+    a todo step expecting to pass:
+      status: skipped
+      note: no database
+      log:
+        - dispose db

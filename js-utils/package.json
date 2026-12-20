@@ -47,6 +47,10 @@
       "types": "./dist/yaml-tests/vitest.d.ts",
       "import": "./dist/yaml-tests/vitest.js"
     },
+    "./yaml-tests/_internal": {
+      "types": "./dist/yaml-tests/_internal.d.ts",
+      "import": "./dist/yaml-tests/_internal.js"
+    },
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
@@ -77,6 +81,9 @@
       ],
       "yaml-tests/vitest": [
         "dist/yaml-tests/vitest.d.ts"
+      ],
+      "yaml-tests/_internal": [
+        "dist/yaml-tests/_internal.d.ts"
       ]
     }
   },

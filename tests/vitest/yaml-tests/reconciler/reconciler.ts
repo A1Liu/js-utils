@@ -1,7 +1,8 @@
 // A minimal reconciler, shaped like st-migration-scripts' ones: users changed
 // up to a checkpoint, newest first, are created at an API (`POST /users`), then
 // added to every enabled chapter (`PUT /users/{id}`, one call per chapter, all
-// at once). Each user's outcome is a row in `bridges`.
+// at once). Each user's outcome is a row in `bridges`, and a user waits until
+// they change again, failed or not.
 
 import type pg from "pg";
 
@@ -17,8 +18,7 @@ export const SCHEMA = `
     remote_id int,
     updated_at timestamptz NOT NULL,
     status text NOT NULL,
-    error text,
-    reconciled_at timestamptz NOT NULL DEFAULT now()
+    error text
   );
 `;
 
@@ -59,7 +59,7 @@ export async function reconcile(
     `SELECT u.id, u.email, u.updated_at, b.remote_id
     FROM users u LEFT JOIN bridges b ON b.user_id = u.id
     WHERE u.updated_at <= $1
-      AND (b.reconciled_at IS NULL OR b.reconciled_at <= u.updated_at)
+      AND (b.updated_at IS NULL OR b.updated_at < u.updated_at)
     ORDER BY u.updated_at DESC
     LIMIT $2`,
     [checkpoint, limit],
@@ -83,8 +83,7 @@ export async function reconcile(
         remote_id = EXCLUDED.remote_id,
         updated_at = EXCLUDED.updated_at,
         status = EXCLUDED.status,
-        error = EXCLUDED.error,
-        reconciled_at = now()`,
+        error = EXCLUDED.error`,
       [user.id, remoteId, user.updated_at, error ? "failed" : "ok", error],
     );
   }

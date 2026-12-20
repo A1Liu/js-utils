@@ -5,9 +5,8 @@ fixtures:
     user_id: 1
     remote_id: 555
     updated_at: 2025-01-01T00:00:00Z
-    reconciled_at: 2025-01-01T01:00:00Z
     status: ok
-  ada: { id: 1, email: ada@example.org, updated_at: 2025-02-01T00:00:00Z }
+  ada: &ada { id: 1, email: ada@example.org, updated_at: 2025-02-01T00:00:00Z }
   bo: { id: 2, email: bo@example.org, updated_at: 2025-03-01T00:00:00Z }
 defaults:
   calls:
@@ -91,11 +90,7 @@ tests:
             chapters: [!fixture chapter]
             bridges: [!fixture bridged]
             users:
-              - {
-                  id: 1,
-                  email: ada@example.org,
-                  updated_at: 2025-04-01T00:00:00Z,
-                }
+              - { <<: *ada, updated_at: 2025-04-01T00:00:00Z }
               - !fixture bo
       - id: api
         call: ./steps.ts#api

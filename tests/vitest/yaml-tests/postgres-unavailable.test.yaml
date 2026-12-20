@@ -1,0 +1,25 @@
+env:
+  DATABASE_URL: ""
+defaults:
+  call: &query "@a1liu/js-utils/vitest/yaml-tests/postgres#query"
+tests:
+  - name: connects to nothing
+    steps:
+      - call: "@a1liu/js-utils/vitest/yaml-tests/postgres#connect"
+        expect: { equal: null }
+
+  - name: skips a query by default
+    steps:
+      - params: { db: null, sql: SELECT 1 }
+      - &unreachable { call: ./postgres.ts#unreachable }
+
+  - name: skips a rows check by default
+    steps:
+      - call: "@a1liu/js-utils/vitest/yaml-tests/postgres#rows"
+        params: { db: null, table: items, rows: [] }
+      - *unreachable
+
+  - name: fails a query when asked
+    steps:
+      - params: { db: null, sql: SELECT 1, whenUnavailable: fail }
+        expect: { throws: DATABASE_URL is not set }

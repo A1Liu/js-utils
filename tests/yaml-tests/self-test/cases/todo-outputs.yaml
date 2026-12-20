@@ -1,0 +1,29 @@
+fixtures:
+  bad: !factory { call: ./m.ts#open, args: [bad] }
+tests:
+  - name: annotates what didn't hold
+    steps:
+      - call: ./m.ts#add
+        args: [1, 2]
+        expect: { todo: true, equal: 4 }
+  - name: threw where it expected a value
+    steps:
+      - { id: s, call: ./m.ts#fail, expect: { todo: true, equal: 1 } }
+      - { call: ./m.ts#id, args: [!from s] }
+  - name: returned where it expected a throw
+    steps:
+      - { id: s, call: ./m.ts#add, args: [1, 2], expect: { todo: true, throws: true } }
+      - { call: ./m.ts#id, args: [!from s] }
+  - name: threw where it expected to pass
+    steps:
+      - { id: s, call: ./m.ts#fail, expect: { todo: true, passes: true } }
+      - { call: ./m.ts#id, args: [!from s] }
+  - name: a later step fails
+    steps:
+      - { call: ./m.ts#add, args: [1, 2], expect: { todo: true, equal: 4 } }
+      - { call: ./m.ts#fail }
+  - name: a cleanup throws
+    steps:
+      - call: ./m.ts#id
+        args: [!fixture bad]
+        expect: { todo: true, equal: 1 }

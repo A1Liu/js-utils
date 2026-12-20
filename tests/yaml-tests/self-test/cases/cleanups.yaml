@@ -1,0 +1,9 @@
+fixtures:
+  good: !factory { call: ./m.ts#open, args: [good] }
+  bad: !factory { call: ./m.ts#open, args: [bad] }
+  plain: !factory { call: ./m.ts#notDisposable }
+tests:
+  - name: a throwing cleanup
+    steps: [{ call: ./m.ts#id, args: [[!fixture good, !fixture bad]] }]
+  - name: a factory that makes something not disposable
+    steps: [{ call: ./m.ts#id, args: [!fixture plain] }]

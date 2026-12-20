@@ -1,0 +1,2 @@
+defaults: { call: ./m.ts#add, args: 5 }
+tests: [{ name: t, steps: [{ expect: { equal: 0 } }] }]

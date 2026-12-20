@@ -1,0 +1,6 @@
+defaults: { call: ./m.ts#add, args: [1, 2] }
+tests:
+  - name: t
+    steps:
+      - { id: s, call: ./m.ts#id, args: [{ list: [1] }] }
+      - { args: !from s.lst }

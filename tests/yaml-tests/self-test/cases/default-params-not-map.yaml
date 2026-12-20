@@ -1,0 +1,2 @@
+defaults: { call: ./m.ts#capture, params: [1, 2] }
+tests: [{ name: t, steps: [{ expect: { equal: {} } }] }]

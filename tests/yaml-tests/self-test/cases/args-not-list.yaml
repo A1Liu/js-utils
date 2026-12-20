@@ -1,0 +1,6 @@
+tests:
+  - name: t
+    steps:
+      - call: ./m.ts#add
+        args:
+          a: 1

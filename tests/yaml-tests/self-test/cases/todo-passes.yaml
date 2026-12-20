@@ -1,0 +1,29 @@
+tests:
+  - name: a value differs
+    steps:
+      - { call: ./m.ts#add, args: [1, 2], expect: { todo: true, equal: 4 } }
+      - &after { call: ./m.ts#record, args: [after] }
+  - name: a value doesn't match
+    steps:
+      - { call: ./m.ts#id, args: [{ a: 1 }], expect: { todo: true, match: { a: 2 } } }
+      - *after
+  - name: a call throws instead of returning
+    steps:
+      - { call: ./m.ts#fail, expect: { todo: true, equal: 1 } }
+      - *after
+  - name: a call still throws
+    steps:
+      - { call: ./m.ts#fail, expect: { todo: true, passes: true } }
+      - *after
+  - name: a call throws something else
+    steps:
+      - { call: ./m.ts#fail, expect: { todo: true, throws: { message: other } } }
+      - *after
+  - name: a call doesn't throw yet
+    steps:
+      - { call: ./m.ts#add, args: [1, 2], expect: { todo: true, throws: true } }
+      - *after
+  - name: a call doesn't throw the message yet
+    steps:
+      - { call: ./m.ts#add, args: [1, 2], expect: { todo: true, throws: failed } }
+      - *after

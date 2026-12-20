@@ -1,0 +1,5 @@
+tests:
+  - name: t
+    steps:
+      - { call: ./m.ts#open, args: [first] }
+      - { call: ./m.ts#fail }

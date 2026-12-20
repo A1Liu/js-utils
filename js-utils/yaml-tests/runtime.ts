@@ -73,7 +73,8 @@ export async function runTest(
   };
   // A fixture's `!call` gets its call's defaults, but not `defaults.tests`,
   // so `tests: { params: { db: !from db } }` can't hand `db` to itself.
-  const env = environment(file, fixtures, ({ step }) =>
+  const testFixtures = new Map([...fixtures, ...spec.overrides]);
+  const env = environment(file, testFixtures, ({ step }) =>
     execute(
       { ...step, id: "call" },
       { uses: [], location: defaults.tests.location },

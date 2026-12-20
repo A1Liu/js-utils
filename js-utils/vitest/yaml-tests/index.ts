@@ -23,11 +23,11 @@
 //       steps:
 //         - id: sum              # a function export gets `args` spread
 //           args: [1, !fixture big]
-//           expect: { equal: 1000001 }   # also `match:` and `throws:`
+//           expect: { equal: 1000001 }   # also `match:`, `throws:`, `passes:`
 //         - call: ./rows.ts#rows # a `Step` export gets `run(context, params)`
 //           params: { rows: [!from sum] }
 //         - args: [0.1, 0.2]     # a known bug: passes until `expect` holds
-//           expect: { todo: true, equal: 0.3 }   # or `passes: true`
+//           expect: { todo: true, equal: 0.3 }
 //
 // `args: x` is `params: { args: x }`. A step's Disposable output is disposed
 // after the test, with the factories', last first. Paths are relative to the

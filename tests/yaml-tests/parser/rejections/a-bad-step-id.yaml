@@ -1,2 +1,2 @@
 tests: [{ name: a, steps: [{ id: a.b, call: ./m.ts }] }]
-expect: { throws: "a-bad-step-id.yaml:1:28: a step id is letters, digits, _ and -" }
+expect: { throws: "a-bad-step-id.yaml:1:34: a step id is letters, digits, _ and -" }

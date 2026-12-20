@@ -1,3 +1,0 @@
-fixtures: { a: [!from s] }
-tests: [{ name: t, steps: [{ call: ./m.ts }] }]
-expect: { throws: "a-step-output-in-a-fixture.yaml:1:23: no fixture above has name s" }

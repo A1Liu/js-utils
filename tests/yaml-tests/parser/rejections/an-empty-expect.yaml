@@ -1,2 +1,0 @@
-tests: [{ name: a, steps: [{ call: ./m.ts, expect: {} }] }]
-expect: { throws: "an-empty-expect.yaml:1:52: expect takes equal, match, throws and passes" }

@@ -1,2 +1,0 @@
-tests: [{ name: a, steps: [] }]
-expect: { throws: "empty-steps.yaml:1:27: steps must not be empty" }

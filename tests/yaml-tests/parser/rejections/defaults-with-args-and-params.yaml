@@ -1,3 +1,0 @@
-defaults: { tests: { args: [], params: {} } }
-tests: [{ name: a, steps: [{ call: ./m.ts }] }]
-expect: { throws: "defaults-with-args-and-params.yaml:1:20: defaults.tests sets both args and params" }

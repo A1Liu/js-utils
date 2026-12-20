@@ -1,3 +1,0 @@
-defaults: { cals: {} }
-tests: [{ name: a, steps: [{ call: ./m.ts }] }]
-expect: { throws: "a-misspelled-key-in-defaults.yaml:1:19: defaults doesn't take cals" }

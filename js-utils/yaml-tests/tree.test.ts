@@ -204,10 +204,16 @@ a:
       /name must be a string/,
     ],
     [
-      "an empty string",
+      "an empty string where it takes min(1)",
       "a: { name: '' }",
-      z.object({ name: z.string() }),
-      /x\.yaml:1:12: name must be a string/,
+      z.object({ name: z.string().min(1) }),
+      /x\.yaml:1:12: name must not be empty/,
+    ],
+    [
+      "a map where it takes a scalar",
+      "a: { b: { c: 1 } }",
+      z.object({ b: z.union([z.string(), z.boolean()]) }),
+      /x\.yaml:1:9: b must be a string or true or false/,
     ],
     [
       "a scalar",
@@ -279,7 +285,7 @@ a:
       "a record key not matching its regex",
       "a: { 'x y': 1 }",
       z.record(z.string().regex(/^\w+$/), z.unknown()),
-      /x\.yaml:1:13: a key of a must match/,
+      /x\.yaml:1:13: a key of a doesn't match its pattern/,
     ],
     [
       "a required unknown",
@@ -320,19 +326,46 @@ a:
     ]);
   });
 
+  it("parses scalars, and absent fields, with zod", () => {
+    const { reader, root } = read(
+      "a: { n: 3, maybe: ~, either: true, empty: '', upper: x, keyed: { k: 1 } }\n",
+    );
+
+    const shaped = reader.expectShape(
+      at(root, "a"),
+      "a",
+      z.object({
+        n: z.number().int(),
+        maybe: z.string().nullable(),
+        either: z.union([z.string(), z.boolean()]),
+        empty: z.string(),
+        upper: z.string().transform((value) => value.toUpperCase()),
+        keyed: z.record(z.enum(["k"]), z.number()),
+        fallback: z.string().default("d"),
+      }),
+    );
+
+    expect(shaped).toEqual({
+      n: 3,
+      maybe: null,
+      either: true,
+      empty: "",
+      upper: "X",
+      keyed: new Map([["k", 1]]),
+      fallback: "d",
+    });
+  });
+
   it.each([
-    ["a number", "a: { b: 1 }", z.object({ b: z.number() }), /ZodNumber/],
     ["passthrough", "a: {}", z.object({}).passthrough(), /passthrough/],
     ["a catchall", "a: {}", z.object({}).catchall(z.string()), /catchall/],
-    [
-      "a string check",
-      "a: { b: xyz }",
-      z.object({ b: z.string().min(2) }),
-      /string min/,
-    ],
     ["an array max", "a: [1]", z.array(z.unknown()).max(2), /other than min/],
-    ["enum keys", "a: {}", z.record(z.enum(["k"]), z.unknown()), /ZodEnum/],
-    ["a union", "a: {}", z.union([z.string(), z.boolean()]), /ZodUnion/],
+    [
+      "a union that takes a map",
+      "a: {}",
+      z.union([z.string(), z.record(z.unknown())]),
+      /ZodUnion that takes a map or a list/,
+    ],
   ])("expectShape throws on %s", (_, source, schema, message) => {
     const { reader, root } = read(source);
 

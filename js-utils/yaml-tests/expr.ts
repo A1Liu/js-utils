@@ -84,12 +84,12 @@ export interface ParseContext {
 export const ID = /^[A-Za-z_][\w-]*$/;
 
 export const INPUT = z.object({
-  call: z.string().optional(),
+  call: z.string().min(1).optional(),
   args: z.unknown().optional(),
   params: z.unknown().optional(),
 });
 
-const CALL_STEP = INPUT.extend({ call: z.string() }).strict();
+const CALL_STEP = INPUT.extend({ call: z.string().min(1) }).strict();
 
 /** The fixtures, each parsed where only the ones above it are in scope. */
 export function parseFixtures(

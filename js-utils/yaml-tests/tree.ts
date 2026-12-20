@@ -22,8 +22,8 @@ import {
   type ZodObject,
   type ZodOptional,
   type ZodRawShape,
+  type ZodErrorMap,
   type ZodRecord,
-  type ZodString,
   type ZodTypeAny,
   type UnknownKeysParam,
   type ZodUnknown,
@@ -72,8 +72,8 @@ export type Read<S extends ZodTypeAny> = S extends ZodUnknown
       ? { [K in keyof ReadObject<T>]: ReadObject<T>[K] } & Located
       : S extends ZodArray<infer T, ArrayCardinality>
         ? Array<Read<T>>
-        : S extends ZodRecord<ZodString, infer T>
-          ? Map<string, Read<T>>
+        : S extends ZodRecord<infer K, infer T>
+          ? Map<z.infer<K>, Read<T>>
           : z.infer<S>;
 
 export const CALL = "!call";
@@ -195,9 +195,10 @@ export class TreeReader {
 
   /**
    * What `node` reads to as `schema`, failing where the file doesn't fit it.
-   * Takes objects, arrays, records, strings, booleans, enums, literals,
-   * `optional` and `unknown`; `strict` objects fail on keys they don't name.
-   * A root object's fields are named by key, anything deeper by its path.
+   * Objects (`strict` ones fail on keys they don't name), arrays, records,
+   * `optional` and `unknown` follow the tree; any other schema parses a
+   * scalar's value. A root object's fields are named by key, anything deeper
+   * by its path.
    */
   expectShape<S extends ZodTypeAny>(
     node: Node,
@@ -228,28 +229,6 @@ export class TreeReader {
         return node;
       case Kind.ZodOptional:
         return this.read(node, what, def.innerType, root);
-      case Kind.ZodString:
-        return this.matchString(node, what, this.expectString(node, what), def);
-      case Kind.ZodBoolean:
-        return this.expectBoolean(node, what);
-      case Kind.ZodEnum: {
-        const options: ReadonlyArray<string> = def.values;
-        const message = `${what} must be one of ${options.join(", ")}`;
-        const { value } = this.expectScalar(node, message);
-        if (options.includes(value as string)) return value;
-        return this.fail(this.locate(node), message);
-      }
-      case Kind.ZodLiteral: {
-        const expected: unknown = def.value;
-        const shown =
-          typeof expected === "string"
-            ? JSON.stringify(expected)
-            : String(expected);
-        const message = `${what} must be ${shown}`;
-        const { value } = this.expectScalar(node, message);
-        if (value === expected) return value;
-        return this.fail(this.locate(node), message);
-      }
       case Kind.ZodObject:
         return this.readObject(
           this.expectMap(node, what),
@@ -277,19 +256,25 @@ export class TreeReader {
         );
       }
       case Kind.ZodRecord: {
-        if (def.keyType._def.typeName !== Kind.ZodString) {
-          unsupported(`${def.keyType._def.typeName} record keys`);
-        }
         const { entries } = this.expectMap(node, what);
-        const result = new Map<string, unknown>();
+        const result = new Map<unknown, unknown>();
         for (const [key, value] of entries) {
-          this.matchString(value, `a key of ${what}`, key, def.keyType._def);
-          result.set(key, this.read(value, `${what}[${key}]`, def.valueType));
+          result.set(
+            this.parse(value, `a key of ${what}`, def.keyType, key),
+            this.read(value, `${what}[${key}]`, def.valueType),
+          );
         }
         return result;
       }
-      default:
-        return unsupported(def.typeName);
+      default: {
+        const { node: target } = this.resolve(node);
+        if (isScalar(target)) {
+          return this.parse(node, what, schema, target.value);
+        }
+        // For zod's message; the schema can't take a container here.
+        this.parse(node, what, schema, isMap(target) ? {} : []);
+        return unsupported(`${def.typeName} that takes a map or a list`);
+      }
     }
   }
 
@@ -314,36 +299,31 @@ export class TreeReader {
     const fields: Record<string, unknown> = {};
     for (const [key, field] of Object.entries(shape)) {
       const value = map.entries.get(key);
-      if (value === undefined) {
-        if (field._def.typeName !== Kind.ZodOptional) {
-          this.fail(map.location, `${what} needs ${key}`);
-        }
+      if (value !== undefined) {
+        fields[key] = this.read(value, root ? key : `${what}.${key}`, field);
         continue;
       }
-      fields[key] = this.read(value, root ? key : `${what}.${key}`, field);
+      if (field._def.typeName === Kind.ZodOptional) continue;
+      const absent = CONTAINERS.has(field._def.typeName)
+        ? undefined
+        : field.safeParse(undefined);
+      if (!absent?.success) this.fail(map.location, `${what} needs ${key}`);
+      if (absent.data !== undefined) fields[key] = absent.data;
     }
     Object.defineProperty(fields, LOCATION, { value: map.location });
     return fields;
   }
 
-  /** `value`, once it passes `def`'s regexes, failing at `node` otherwise. */
-  private matchString(
+  /** `value` parsed by `schema`, failing at `node` otherwise. */
+  private parse(
     node: Node,
     what: string,
-    value: string,
-    def: z.ZodStringDef,
-  ): string {
-    for (const check of def.checks) {
-      if (check.kind !== "regex") unsupported(`string ${check.kind}`);
-      check.regex.lastIndex = 0;
-      if (!check.regex.test(value)) {
-        this.fail(
-          this.locate(node),
-          check.message ?? `${what} must match ${check.regex}`,
-        );
-      }
-    }
-    return value;
+    schema: ZodTypeAny,
+    value: unknown,
+  ): unknown {
+    const result = schema.safeParse(value, { errorMap: messages(what) });
+    if (result.success) return result.data;
+    return this.fail(this.locate(node), result.error.issues[0].message);
   }
 
   /** `map`'s entries, with merge keys applied. Explicit keys win. */
@@ -396,6 +376,66 @@ export class TreeReader {
     return empty;
   }
 }
+
+const CONTAINERS = new Set<string>([
+  Kind.ZodUnknown,
+  Kind.ZodOptional,
+  Kind.ZodObject,
+  Kind.ZodArray,
+  Kind.ZodRecord,
+]);
+
+const EXPECTED: Record<string, string> = {
+  string: "a string",
+  number: "a number",
+  boolean: "true or false",
+  null: "null",
+};
+
+/** zod's messages for a value, in the reader's style. */
+const messages =
+  (what: string): ZodErrorMap =>
+  (issue, { defaultError }) => {
+    switch (issue.code) {
+      case "invalid_type":
+        return {
+          message: `${what} must be ${EXPECTED[issue.expected] ?? issue.expected}`,
+        };
+      case "invalid_enum_value":
+        return {
+          message: `${what} must be one of ${issue.options.join(", ")}`,
+        };
+      case "invalid_literal":
+        return { message: `${what} must be ${JSON.stringify(issue.expected)}` };
+      case "invalid_union": {
+        const expected = issue.unionErrors.flatMap(({ issues: [first] }) =>
+          first?.code === "invalid_type"
+            ? [EXPECTED[first.expected] ?? first.expected]
+            : [],
+        );
+        if (expected.length === issue.unionErrors.length) {
+          return { message: `${what} must be ${expected.join(" or ")}` };
+        }
+        break;
+      }
+      case "invalid_string":
+        if (issue.validation === "regex") {
+          return { message: `${what} doesn't match its pattern` };
+        }
+        break;
+      case "too_small":
+        if (issue.type === "string") {
+          return {
+            message:
+              issue.minimum === 1
+                ? `${what} must not be empty`
+                : `${what} needs at least ${issue.minimum} characters`,
+          };
+        }
+        break;
+    }
+    return { message: `${what}: ${defaultError}` };
+  };
 
 /** For schema parts `expectShape` would otherwise misread or ignore. */
 function unsupported(part: string): never {

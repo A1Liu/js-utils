@@ -106,7 +106,7 @@ const STEP = INPUT.extend({
   expect: z.unknown().optional(),
 }).strict();
 const TEST = z.object({
-  name: z.string(),
+  name: z.string().min(1),
   env: ENV.optional(),
   overrides: z.record(z.unknown()).optional(),
   steps: z.array(z.unknown()).nonempty(),
@@ -116,7 +116,10 @@ const TEST = z.object({
 const MODES = ["skip", "only"] as const;
 const EXPECTATIONS = ["equal", "match", "throws", "passes"];
 const THROWS = z
-  .object({ message: z.string().optional(), name: z.string().optional() })
+  .object({
+    message: z.string().min(1).optional(),
+    name: z.string().min(1).optional(),
+  })
   .strict();
 const ENV_VALUE = "env values are strings or null; quote it";
 

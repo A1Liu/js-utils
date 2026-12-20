@@ -327,6 +327,16 @@ tests:
       /x\.test\.yaml:1:52: a step doesn't take expcet/,
     ],
     [
+      "a concurrent file's test with env",
+      "concurrent: true\ntests: [{ name: a, env: { A: a }, steps: [{ call: ./m.ts }] }]",
+      /x\.test\.yaml:2:9: a concurrent file's tests can't set env/,
+    ],
+    [
+      "a concurrent file with env",
+      "concurrent: true\nenv: { A: a }\ntests: [{ name: a, steps: [{ call: ./m.ts }] }]",
+      /a concurrent file's tests can't set env/,
+    ],
+    [
       "a test's key on a step",
       "tests: [{ name: a, steps: [{ call: ./m.ts, skip: true }] }]",
       /a step doesn't take skip/,

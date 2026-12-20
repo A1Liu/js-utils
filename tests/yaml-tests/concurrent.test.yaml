@@ -1,0 +1,9 @@
+concurrent: true
+defaults:
+  tests: { call: ./concurrent.ts#meet, args: [2] }
+tests:
+  - name: runs at the same time as the next test
+    steps: [{}]
+
+  - name: runs at the same time as the last test
+    steps: [{}]

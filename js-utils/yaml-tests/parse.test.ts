@@ -29,12 +29,11 @@ tests:
     });
   });
 
-  it("ignores keys it doesn't know at the top level and on tests", () => {
+  it("ignores keys it doesn't know at the top level, where anchors can go", () => {
     const { tests } = parse(`
 call: ./m.ts
 tests:
   - name: t
-    verify: []
     steps: [{ call: ./m.ts }]
 `);
 
@@ -325,6 +324,11 @@ tests:
       "a misspelled key on a step",
       "tests: [{ name: a, steps: [{ call: ./m.ts, expcet: { equal: 1 } }] }]",
       /x\.test\.yaml:1:52: a step doesn't take expcet/,
+    ],
+    [
+      "a misspelled key on a test",
+      "tests: [{ name: a, override: {}, steps: [{ call: ./m.ts }] }]",
+      /x\.test\.yaml:1:30: a test doesn't take override/,
     ],
     [
       "a test's key on a step",

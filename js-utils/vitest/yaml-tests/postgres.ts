@@ -167,12 +167,16 @@ const SeedParams = z
   })
   .strict();
 
-/** Inserts each table's rows in order. A column a row leaves out takes its default. */
+/**
+ * Inserts each table's rows in order. A column a row leaves out takes its
+ * default, and a `json` or `jsonb` column's value goes in as JSON.
+ */
 export const seed: Step<z.input<typeof SeedParams>> = {
   async run(context, params) {
     const { db, tables, whenUnavailable } = SeedParams.parse(params);
     const { client } = available(db, whenUnavailable, context);
     for (const [table, rows] of Object.entries(tables)) {
+      const json = await jsonColumns(client, table);
       for (const row of rows) {
         const columns = Object.keys(row);
         if (columns.length === 0) {
@@ -183,12 +187,30 @@ export const seed: Step<z.input<typeof SeedParams>> = {
         const values = columns.map((_, index) => `$${index + 1}`).join(", ");
         await client.query(
           `INSERT INTO ${identifier(table)} (${names}) VALUES (${values})`,
-          Object.values(row),
+          columns.map((column) =>
+            json.has(column) && row[column] !== null
+              ? JSON.stringify(row[column])
+              : row[column],
+          ),
         );
       }
     }
   },
 };
+
+/** `table`'s `json` and `jsonb` columns, which pg would send a list to as an array. */
+async function jsonColumns(
+  client: pg.Client,
+  table: string,
+): Promise<Set<string>> {
+  const { rows } = await client.query<{ name: string }>(
+    `SELECT attname AS name FROM pg_attribute
+    WHERE attrelid = $1::regclass AND attnum > 0 AND NOT attisdropped
+      AND atttypid IN ('json'::regtype, 'jsonb'::regtype)`,
+    [identifier(table)],
+  );
+  return new Set(rows.map(({ name }) => name));
+}
 
 const RowsExpected = z
   .object({

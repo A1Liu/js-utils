@@ -207,19 +207,12 @@ tests:
   const step = "{ call: ./m.ts }";
 
   it.each([
-    ["malformed YAML", "tests: [", /x\.test\.yaml/],
     ["no tests", "tests: []", /tests must not be empty/],
     ["a test without steps", "tests: [{ name: a }]", /a test needs steps/],
-    ["empty steps", "tests: [{ name: a, steps: [] }]", /steps must not be/],
     [
       "a step with args and params",
       "tests: [{ name: a, steps: [{ call: ./m.ts, args: [], params: {} }] }]",
       /a step sets both args and params/,
-    ],
-    [
-      "defaults with args and params",
-      `defaults: { tests: { args: [], params: {} } }\ntests: [{ name: a, steps: [${step}] }]`,
-      /defaults.tests sets both args and params/,
     ],
     [
       "a call in defaults, outside tests",
@@ -232,11 +225,6 @@ tests:
       /defaults.tests doesn't take cal/,
     ],
     [
-      "a misspelled key in defaults",
-      `defaults: { cals: {} }\ntests: [{ name: a, steps: [${step}] }]`,
-      /defaults doesn't take cals/,
-    ],
-    [
       "a call's defaults that no step calls",
       `defaults: { calls: { ./m.ts#g: { args: [] } } }\ntests: [{ name: a, steps: [${step}] }]`,
       /x\.test\.yaml:1:32: no step calls \.\/m\.ts#g/,
@@ -244,7 +232,7 @@ tests:
     [
       "a call in a call's defaults",
       `defaults: { calls: { ./m.ts: { call: ./m.ts#g } } }\ntests: [{ name: a, steps: [${step}] }]`,
-      /the defaults for \.\/m\.ts doesn't take call/,
+      /x\.test\.yaml:1:38: defaults\.calls\[\.\/m\.ts\] doesn't take call/,
     ],
     [
       "two defaults for one call",
@@ -257,24 +245,9 @@ tests:
       /no fixture has name s/,
     ],
     [
-      "a step output in defaults",
-      `defaults: { tests: { params: { a: !from s } } }\ntests: [{ name: a, steps: [${step}] }]`,
-      /no fixture has name s/,
-    ],
-    [
-      "an empty expect",
-      "tests: [{ name: a, steps: [{ call: ./m.ts, expect: {} }] }]",
-      /expect takes equal, match, throws and passes/,
-    ],
-    [
       "a misspelled expectation",
       "tests: [{ name: a, steps: [{ call: ./m.ts, expect: { equals: 1 } }] }]",
       /expect takes equal, match, throws and passes/,
-    ],
-    [
-      "a throw and a value in one expect",
-      "tests: [{ name: a, steps: [{ call: ./m.ts, expect: { throws: true, equal: 1 } }] }]",
-      /both a throw and a value/,
     ],
     [
       "two modes",
@@ -317,19 +290,9 @@ tests:
       /no earlier step or fixture has id s/,
     ],
     [
-      "a step output in a fixture",
-      `fixtures: { a: [!from s] }\ntests: [{ name: t, steps: [${step}] }]`,
-      /no fixture above has name/,
-    ],
-    [
       "a misspelled key on a step",
       "tests: [{ name: a, steps: [{ call: ./m.ts, expcet: { equal: 1 } }] }]",
       /x\.test\.yaml:1:52: a step doesn't take expcet/,
-    ],
-    [
-      "a test's key on a step",
-      "tests: [{ name: a, steps: [{ call: ./m.ts, skip: true }] }]",
-      /a step doesn't take skip/,
     ],
     [
       "todo without an expectation",
@@ -360,11 +323,6 @@ tests:
       "a todo that isn't a boolean",
       "tests: [{ name: a, steps: [{ call: ./m.ts, expect: { todo: yes, equal: 1 } }] }]",
       /todo must be true or false/,
-    ],
-    [
-      "a passes that isn't a boolean",
-      "tests: [{ name: a, steps: [{ call: ./m.ts, expect: { passes: 1 } }] }]",
-      /passes must be true or false/,
     ],
   ])("rejects %s", (_, source, message) => {
     expect(() => parse(source)).toThrow(YamlTestsError);

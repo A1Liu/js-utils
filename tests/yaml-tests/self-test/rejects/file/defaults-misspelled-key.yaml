@@ -1,0 +1,2 @@
+defaults: { cals: {} }
+tests: [{ name: a, steps: [{ call: ./m.ts }] }]

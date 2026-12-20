@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi, type TestContext } from "vitest";
-import { connect, query, rows } from "./postgres.js";
+import { connect, query, rows, seed } from "./postgres.js";
 
 const skipped = new Error("skipped");
 
@@ -19,6 +19,7 @@ describe("postgres without DATABASE_URL", () => {
   it.each([
     ["a query", () => query.run, { db: null, sql: "SELECT 1" }],
     ["a rows check", () => rows.run, { db: null, table: "items", rows: [] }],
+    ["a seed", () => seed.run, { db: null, tables: {} }],
   ] as const)("skips %s by default", async (_, step, params) => {
     const skip = vi.fn((): never => {
       throw skipped;

@@ -41,3 +41,14 @@ export const rowsOf: Step<{ db: Db; rows: Array<number> }> = {
     expect(db.rows).toEqual(rows);
   },
 };
+
+export function openNothing(): null {
+  return null;
+}
+
+export function openReplica(
+  name: string,
+  primary: Db,
+): Db & { primary: Db } & Disposable {
+  return { ...openDb(name), primary };
+}

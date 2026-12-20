@@ -226,15 +226,16 @@ async function prepare(
 
     const [issue] = parsed.error.issues;
     const unknown = issue.code === "unrecognized_keys";
-    const key = unknown ? issue.keys?.[0] : issue.path[0];
+    // Where the problem is: the param it's in, or the unknown key itself.
+    const path = unknown ? [...issue.path, issue.keys?.[0]] : issue.path;
+    const [key] = path;
     const where =
       typeof key === "string" && Object.hasOwn(params, key)
         ? locate(key)
         : step.location;
-    const path = issue.path.length > 0 ? `${issue.path.join(".")}: ` : "";
     const message = unknown
-      ? `${name} doesn't take ${key}`
-      : `${name}: ${path}${issue.message}`;
+      ? `${name} doesn't take ${path.join(".")}`
+      : `${name}: ${path.length > 0 ? `${path.join(".")}: ` : ""}${issue.message}`;
     return fail(file, "params", where, message);
   }
   return fail(

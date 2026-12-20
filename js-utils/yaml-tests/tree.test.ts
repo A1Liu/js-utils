@@ -78,15 +78,11 @@ describe("TreeReader", () => {
 
   it.each([
     ["a scalar", "a: 1", /x\.yaml:1:4: expected a map or a list/],
-    [
-      "a call",
-      "a: !call { call: f }",
-      /!call only works in args, expectations and fixtures/,
-    ],
+    ["a call", "a: !call { call: f }", /!call only works in fixtures/],
     [
       "a step output",
       "a: !from step",
-      /!from only works in args, expectations and fixtures/,
+      /!from only works in args, expectations, fixtures and defaults/,
     ],
   ])("fails to decompose %s", (_, source, message) => {
     const { reader, root } = read(source);

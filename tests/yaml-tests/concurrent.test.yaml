@@ -1,4 +1,4 @@
-concurrency: { max: 2 }
+concurrent: true
 defaults:
   tests: { call: ./concurrent.ts#meet, args: [2] }
 tests:

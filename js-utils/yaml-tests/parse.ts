@@ -240,7 +240,7 @@ function parseTest(
   fixtures: Array<string>,
 ): ParsedTest {
   const { reader } = ctx;
-  const fields = reader.expectShape(node, "a test", TEST);
+  const fields = reader.expectShape(node, "a test", TEST, { strict: true });
   const location = reader.locate(node);
 
   const modes = MODES.filter((mode) => fields[mode]);

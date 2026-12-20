@@ -1,0 +1,12 @@
+defaults: { call: ./m.ts#open, args: [a] }
+tests:
+  - name: its expect fails
+    steps: [{ expect: { match: { name: b } } }]
+  - name: it returns instead of throwing
+    steps: [{ expect: { throws: true } }]
+  - name: its todo expect doesn't hold
+    steps: [{ expect: { todo: true, equal: 1 } }]
+  - name: it has no output for a todo throw
+    steps: [{ expect: { todo: true, throws: true } }]
+  - name: its todo passes holds
+    steps: [{ expect: { todo: true, passes: true } }]

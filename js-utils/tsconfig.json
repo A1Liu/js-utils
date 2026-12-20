@@ -11,5 +11,11 @@
   },
 
   "include": ["**/*.ts", "**/*.tsx"],
-  "exclude": ["node_modules", "dist", "**/*.test.ts"]
+  "exclude": [
+    "node_modules",
+    "dist",
+    "**/*.test.ts",
+    "vitest.config.ts",
+    "vitest/yaml-tests/self-test"
+  ]
 }

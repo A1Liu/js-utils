@@ -1,0 +1,1 @@
+tests: [{ name: a, skip: true, only: true, steps: [{ call: ./m.ts }] }]

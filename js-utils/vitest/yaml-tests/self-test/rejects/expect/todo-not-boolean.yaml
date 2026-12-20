@@ -1,0 +1,1 @@
+tests: [{ name: a, steps: [{ call: ./m.ts, expect: { todo: yes, equal: 1 } }] }]

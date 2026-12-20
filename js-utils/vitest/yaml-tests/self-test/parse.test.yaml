@@ -1,0 +1,191 @@
+defaults:
+  call: ./harness.ts#parse
+tests:
+  - name: lists each module once, in first-use order
+    steps:
+      - params: { file: cases/modules.yaml }
+        expect:
+          match:
+            modules: [./db.ts, ./a.ts, ./b.ts]
+            fixtures:
+              db: { kind: factory, func: { module: ./db.ts, export: open } }
+            tests:
+              - steps: [{}, { call: { module: ./b.ts, export: default } }]
+              - {}
+
+  - name: ignores keys it doesn't know at the top level and on tests
+    steps:
+      - params: { file: cases/unknown-keys.yaml }
+        expect: { match: { tests: [{ steps: [{}] }] } }
+
+  - name: merges the file's env into each test's
+    steps:
+      - id: parsed
+        params: { file: cases/env.yaml }
+      - call: ./harness.ts#value
+        args: [!from parsed.tests.0.env]
+        expect: { equal: { A: a, B: null } }
+
+  - name: keeps defaults apart from steps, for the runtime to merge
+    steps:
+      - id: parsed
+        params: { file: cases/defaults-apart.yaml }
+        expect:
+          match:
+            defaults:
+              call: { module: ./m.ts, export: f }
+              params: { kind: map }
+      - call: ./harness.ts#value
+        args: [!from parsed.tests.0.steps]
+        expect:
+          equal:
+            - params:
+                kind: map
+                entries: { b: { kind: value, value: 2, location: "7:22" } }
+                location: "7:17"
+              location: "7:9"
+            - call: { module: ./m.ts, export: g }
+              params:
+                kind: map
+                entries:
+                  args:
+                    kind: array
+                    items: [{ kind: value, value: 1, location: "9:16" }]
+                    location: "9:15"
+                location: "9:15"
+              location: "8:9"
+
+  - name: parses expectations
+    steps:
+      - id: parsed
+        params: { file: cases/expectations.yaml }
+        expect:
+          match:
+            tests:
+              - steps:
+                  - {}
+                  - expect: { throws: { name: RangeError } }
+      - call: ./harness.ts#value
+        args: [!from parsed.tests.0.steps.0.expect]
+        expect:
+          equal:
+            equal: { kind: value, value: null, location: "5:26" }
+            match:
+              kind: map
+              entries: { a: { kind: value, value: 1, location: "5:44" } }
+              location: "5:39"
+            location: "5:17"
+
+  - name: locates todo
+    steps:
+      - id: parsed
+        params: { file: cases/todo-locations.yaml }
+        expect:
+          match:
+            tests:
+              - steps:
+                  - expect: { todo: "5:25" }
+                  - expect: { passes: true, todo: "7:25" }
+                  - {}
+                  - expect: { throws: true, todo: "11:25" }
+      - call: ./harness.ts#value
+        args: [!from parsed.tests.0.steps.2.expect]
+        expect:
+          equal:
+            equal: { kind: value, value: 1, location: "9:39" }
+            location: "9:17"
+
+  - name: locates tests and steps, through aliases
+    steps:
+      - params: { file: cases/aliased-steps.yaml }
+        expect:
+          match:
+            tests:
+              - location: "2:5"
+                steps: [{ location: "4:9" }, { location: "5:9" }]
+              - steps: [{}, { location: "5:9" }]
+
+  - name: locates an expression reached through an alias at the alias
+    steps:
+      - params: { file: cases/aliased-args.yaml }
+        expect:
+          match:
+            tests:
+              - steps: [{ params: { entries: { args: { location: "3:41" } } } }]
+              - steps: [{ params: { entries: { args: { location: "5:35" } } } }]
+
+  - name: splits a ref at the last # an identifier follows
+    steps:
+      - call: ../parse.ts#parseRef
+        args: [./m.ts]
+        expect: { equal: { module: ./m.ts, export: default } }
+      - call: ../parse.ts#parseRef
+        args: ["./m.ts#f"]
+        expect: { equal: { module: ./m.ts, export: f } }
+      - call: ../parse.ts#parseRef
+        args: ["#lib/h.ts"]
+        expect: { equal: { module: "#lib/h.ts", export: default } }
+      - call: ../parse.ts#parseRef
+        args: ["#lib/h.ts#f"]
+        expect: { equal: { module: "#lib/h.ts", export: f } }
+      - call: ../parse.ts#parseRef
+        args: ["./a#b/c.ts#f"]
+        expect: { equal: { module: "./a#b/c.ts", export: f } }
+      - call: ../parse.ts#parseRef
+        args: ["lodash#sum"]
+        expect: { equal: { module: lodash, export: sum } }
+
+  - name: rejects files without tests, and bad file-level keys
+    steps:
+      - call: ./harness.ts#rejections
+        params: { folder: rejects/file }
+        expect:
+          equal:
+            defaults-args-and-params.yaml: "1:11: defaults sets both args and params"
+            defaults-step-output.yaml: "1:32: !from only works in a test's steps"
+            env-number.yaml: "1:11: env values are strings or null; quote it"
+            malformed.yaml: "Flow sequence in block collection must be sufficiently indented and end with a ] at line 2, column 1:"
+            no-tests.yaml: "1:8: tests must not be empty"
+            tests-not-a-list.yaml: "1:8: tests must be a list"
+
+  - name: rejects bad tests
+    steps:
+      - call: ./harness.ts#rejections
+        params: { folder: rejects/tests }
+        expect:
+          equal:
+            empty-steps.yaml: "1:27: steps must not be empty"
+            no-steps.yaml: "1:9: a test needs steps"
+            two-modes.yaml: "1:9: this test sets more than one of skip, only"
+
+  - name: rejects bad steps
+    steps:
+      - call: ./harness.ts#rejections
+        params: { folder: rejects/steps }
+        expect:
+          equal:
+            args-and-params.yaml: "1:28: a step sets both args and params"
+            bad-id.yaml: "1:28: a step id is letters, digits, _ and -"
+            later-step.yaml: "1:57: no earlier step has id s"
+            misspelled-key.yaml: "1:52: a step doesn't take expcet"
+            own-output.yaml: "1:64: no earlier step has id s"
+            test-key.yaml: "1:50: a step doesn't take skip"
+            two-with-one-id.yaml: "1:53: two steps have id s"
+            unknown-step.yaml: "1:57: no earlier step has id s"
+
+  - name: rejects bad expectations
+    steps:
+      - call: ./harness.ts#rejections
+        params: { folder: rejects/expect }
+        expect:
+          equal:
+            empty.yaml: "1:52: expect takes equal, match, throws and passes"
+            misspelled.yaml: "1:52: expect takes equal, match, throws and passes"
+            passes-false.yaml: "1:62: passes must be true; use throws for a step that fails"
+            passes-not-boolean.yaml: "1:62: passes must be true or false"
+            passes-with-equal.yaml: "1:52: passes can't go with equal or match"
+            passes-with-throws.yaml: "1:52: expect can't check both a throw and a value"
+            throw-and-value.yaml: "1:52: expect can't check both a throw and a value"
+            todo-alone.yaml: "1:52: expect takes equal, match, throws and passes"
+            todo-in-throws.yaml: "1:70: throws doesn't take todo"
+            todo-not-boolean.yaml: "1:60: todo must be true or false"

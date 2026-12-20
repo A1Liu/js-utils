@@ -1,0 +1,2 @@
+env: { A: 1.10 }
+tests: [{ name: a, steps: [{ call: ./m.ts }] }]

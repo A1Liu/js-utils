@@ -1,0 +1,314 @@
+defaults:
+  call: ./harness.ts#run
+tests:
+  - name: passes a step object the context and its params
+    steps:
+      - params: { file: cases/step-object.yaml }
+        expect:
+          equal:
+            t:
+              status: passed
+              log:
+                - { test: t, params: { a: 1 } }
+                - { test: t, params: { args: [1, 2] } }
+
+  - name: merges defaults into each step, at every level
+    steps:
+      - params: { file: cases/defaults-merge.yaml }
+        expect:
+          equal:
+            t:
+              status: passed
+              log:
+                - { test: t, params: { a: { b: 1, c: 3 }, list: [2], keep: 3 } }
+                - { test: t, params: { a: { b: 1, c: 2 }, list: [1], keep: 3 } }
+
+  - name: replaces a default that isn't a plain object
+    steps:
+      - params: { file: cases/defaults-replace.yaml }
+        expect:
+          equal:
+            t:
+              status: passed
+              log:
+                - { test: t, params: { db: { name: b, parts: [] } } }
+                - dispose b
+                - dispose a
+
+  - name: takes args from defaults for a function
+    steps:
+      - params: { file: cases/defaults-args.yaml }
+        expect: { equal: { t: { status: passed } } }
+
+  - name: disposes step outputs with the factories', last first, once each
+    steps:
+      - params: { file: cases/dispose-order.yaml }
+        expect:
+          equal:
+            t:
+              status: passed
+              log: [dispose last, dispose db, dispose first]
+            after a later step fails:
+              status: failed
+              error: { name: Error, message: failed, at: [step 12:9] }
+              log: [dispose first]
+
+  - name: disposes a step's output when its expect fails
+    steps:
+      - params: { file: cases/dispose-on-expect.yaml }
+        expect:
+          match:
+            its expect fails: { status: failed, log: [dispose a] }
+            it returns instead of throwing: { status: failed, log: [dispose a] }
+            its todo expect doesn't hold: { status: passed, log: [dispose a] }
+            it has no output for a todo throw:
+              { status: passed, log: [dispose a] }
+            its todo passes holds:
+              status: failed
+              error: { message: "this expectation holds now, so remove todo" }
+              log: [dispose a]
+
+  - name: fails on args that aren't a list, where they're written
+    steps:
+      - params: { file: cases/args-not-list.yaml }
+        expect:
+          equal:
+            t:
+              status: failed
+              error:
+                {
+                  name: TypeError,
+                  message: args must be a list,
+                  at: [args 6:11],
+                }
+
+  - name: fails on args from a missing key, over default args, where they're written
+    steps:
+      - params: { file: cases/args-from-missing-key.yaml }
+        expect:
+          equal:
+            t:
+              status: failed
+              error:
+                {
+                  name: TypeError,
+                  message: args must be a list,
+                  at: [args 6:23],
+                }
+
+  - name: fails on default args that aren't a list, where they're written
+    steps:
+      - params: { file: cases/default-args-not-list.yaml }
+        expect:
+          equal:
+            t:
+              status: failed
+              error:
+                {
+                  name: TypeError,
+                  message: args must be a list,
+                  at: [args 1:37],
+                }
+
+  - name: fails on default params that aren't a map, where they're written
+    steps:
+      - params: { file: cases/default-params-not-map.yaml }
+        expect:
+          equal:
+            t:
+              status: failed
+              error:
+                name: TypeError
+                message: params must be a map
+                at: [params 1:43]
+
+  - name: fails on a default param for a function, where it's written
+    steps:
+      - params: { file: cases/default-param-for-function.yaml }
+        expect:
+          equal:
+            t:
+              status: failed
+              error:
+                name: TypeError
+                message: "./m.ts#add is a function, so it takes args, not a"
+                at: [params 1:26]
+
+  - name: chains outputs, and stops at the first failing step
+    steps:
+      - params: { file: cases/outputs.yaml }
+        expect:
+          equal:
+            a factory that makes null: { status: passed }
+            stops at the first failing step:
+              status: failed
+              error:
+                name: AssertionError
+                message: expected 3 to deeply equal 4
+                at: [expect 8:51]
+            an expected error is the output: { status: passed }
+            a path through nothing:
+              status: failed
+              error:
+                name: TypeError
+                message: s is null, so it has no a
+                at: [from 17:41]
+            passes a step that returns: { status: passed }
+            fails a step that throws:
+              status: failed
+              error: { name: Error, message: failed, at: [step 21:13] }
+
+  - name: skips the test from any step, after cleanups
+    steps:
+      - params: { file: cases/skips.yaml }
+        expect:
+          equal:
+            a step:
+              &skipped { status: skipped, note: no database, log: [dispose db] }
+            a step expecting a throw: *skipped
+            a todo step: *skipped
+            a todo step expecting a throw: *skipped
+            a todo step expecting to pass: *skipped
+
+  - name: fails on a throwing cleanup or a factory that makes something not disposable
+    steps:
+      - params: { file: cases/cleanups.yaml }
+        expect:
+          equal:
+            a throwing cleanup:
+              status: failed
+              error: { name: Error, message: cleanup failed }
+              log: [dispose good]
+            a factory that makes something not disposable:
+              status: failed
+              error:
+                name: TypeError
+                message: "./m.ts#notDisposable returned neither a Disposable nor an AsyncDisposable"
+                at: [factory 4:19]
+
+  - name: fails on a step that can't run, even in a todo step
+    steps:
+      - params: { file: cases/todo-bad-steps.yaml }
+        expect:
+          equal:
+            params for a function:
+              status: failed
+              error:
+                name: TypeError
+                message: "./m.ts#add is a function, so it takes args, not a"
+                at: [params 3:46]
+            args that aren't a list:
+              status: failed
+              error:
+                {
+                  name: TypeError,
+                  message: args must be a list,
+                  at: [args 5:39],
+                }
+            an export that can't run:
+              status: failed
+              error:
+                name: TypeError
+                message: "./m.ts#notAStep is neither a function nor an object with a run method"
+                at: [step 7:13]
+            no call and no default:
+              status: failed
+              error:
+                name: TypeError
+                message: this step has no call, and there's no default
+                at: [step 9:13]
+            args that can't be evaluated:
+              status: failed
+              error:
+                {
+                  name: Error,
+                  message: no fixture named typo,
+                  at: [fixture 11:49],
+                }
+
+  - name: passes a todo step whose expect doesn't hold, and runs later steps
+    steps:
+      - params: { file: cases/todo-passes.yaml }
+        expect:
+          match:
+            a value differs: &passed { status: passed, log: [after] }
+            a value doesn't match: *passed
+            a call throws instead of returning: *passed
+            a call still throws: *passed
+            a call throws something else: *passed
+            a call doesn't throw yet: *passed
+            a call doesn't throw the message yet: *passed
+
+  - name: fails at todo when its expect holds
+    steps:
+      - params: { file: cases/todo-holds.yaml }
+        expect:
+          equal:
+            a value:
+              status: failed
+              error: &holds
+                name: Error
+                message: this expectation holds now, so remove todo
+                at: [todo 5:59]
+              log: [before]
+            a pass:
+              status: failed
+              error: { <<: *holds, at: [todo 10:59] }
+              log: [before]
+            a throw:
+              status: failed
+              error: { <<: *holds, at: [todo 15:46] }
+              log: [before]
+
+  - name: passes on a todo step's output, and fails at a reference to one without
+    steps:
+      - params: { file: cases/todo-outputs.yaml }
+        expect:
+          equal:
+            annotates what didn't hold:
+              status: passed
+              annotations:
+                - { message: "8:25: expected 3 to deeply equal 4", type: todo }
+            what it returned:
+              status: passed
+              annotations:
+                - { message: "11:66: expected 3 to deeply equal 4", type: todo }
+            what it threw:
+              status: passed
+              annotations:
+                - message: "15:53: expected 'failed' to contain 'other'"
+                  type: todo
+            threw where it expected a value:
+              status: failed
+              error:
+                name: TypeError
+                message: "s has no output: it threw, and its expect is todo"
+                at: [from 20:41]
+              annotations: [{ message: "19:53: failed", type: todo }]
+            returned where it expected a throw:
+              status: failed
+              error:
+                name: TypeError
+                message: "s has no output: it didn't throw, and its expect is todo"
+                at: [from 24:41]
+              annotations:
+                - message: "23:66: expected the call to throw, but it returned 3"
+                  type: todo
+            threw where it expected to pass:
+              status: failed
+              error:
+                name: TypeError
+                message: "s has no output: it threw, and its expect is todo"
+                at: [from 28:41]
+              annotations: [{ message: "27:53: failed", type: todo }]
+            a later step fails:
+              status: failed
+              error: { name: Error, message: failed, at: [step 32:9] }
+              annotations:
+                - { message: "31:59: expected 3 to deeply equal 4", type: todo }
+            a cleanup throws:
+              status: failed
+              error: { name: Error, message: cleanup failed }
+              annotations:
+                - message: "37:25: expected Resource{ name: 'bad', parts: [] } to deeply equal 1"
+                  type: todo

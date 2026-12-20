@@ -1,0 +1,5 @@
+call: ./m.ts
+tests:
+  - name: t
+    verify: []
+    steps: [{ call: ./m.ts }]

@@ -1,0 +1,16 @@
+tests:
+  - name: a value
+    steps:
+      - &before { call: ./m.ts#record, args: [before] }
+      - { call: ./m.ts#add, args: [1, 2], expect: { todo: true, equal: 3 } }
+      - &after { call: ./m.ts#record, args: [after] }
+  - name: a pass
+    steps:
+      - *before
+      - { call: ./m.ts#add, args: [1, 2], expect: { todo: true, passes: true } }
+      - *after
+  - name: a throw
+    steps:
+      - *before
+      - { call: ./m.ts#fail, expect: { todo: true, throws: failed } }
+      - *after

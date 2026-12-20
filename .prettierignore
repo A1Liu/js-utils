@@ -8,3 +8,7 @@
 /pnpm-lock.yaml
 /.env
 
+
+# Inputs whose layout the YAML tests runner is tested on
+/js-utils/vitest/yaml-tests/self-test/cases
+/js-utils/vitest/yaml-tests/self-test/rejects

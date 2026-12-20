@@ -1,0 +1,11 @@
+tests:
+  - name: t
+    steps:
+      - call: ./m.ts
+        expect: { todo: true, equal: 1 }
+      - call: ./m.ts
+        expect: { todo: true, passes: true }
+      - call: ./m.ts
+        expect: { todo: false, equal: 1 }
+      - call: ./m.ts
+        expect: { todo: true, throws: true }

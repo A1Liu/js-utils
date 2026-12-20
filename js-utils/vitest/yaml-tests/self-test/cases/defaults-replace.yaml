@@ -1,0 +1,8 @@
+fixtures:
+  a: !factory { call: ./m.ts#open, args: [a] }
+  b: !factory { call: ./m.ts#open, args: [b] }
+defaults:
+  params: { db: !fixture a }
+tests:
+  - name: t
+    steps: [{ call: ./m.ts#capture, params: { db: !fixture b } }]

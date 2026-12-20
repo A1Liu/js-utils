@@ -1,0 +1,8 @@
+defaults:
+  call: ./m.ts#capture
+  params: { a: { b: 1, c: 2 }, list: [1], keep: 3 }
+tests:
+  - name: t
+    steps:
+      - params: { a: { c: 3 }, list: [2] }
+      - call: ./m.ts#capture

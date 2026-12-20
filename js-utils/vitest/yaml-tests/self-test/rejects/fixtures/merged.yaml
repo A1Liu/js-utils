@@ -1,0 +1,3 @@
+fixtures:
+  base: { a: 1 }
+tests: [{ name: t, steps: [{ call: ./m.ts, args: [{ <<: !fixture base }] }] }]

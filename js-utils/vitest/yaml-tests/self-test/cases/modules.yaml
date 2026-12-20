@@ -1,0 +1,9 @@
+fixtures:
+  db: !factory { call: ./db.ts#open }
+tests:
+  - name: one
+    steps:
+      - call: ./a.ts#f
+      - call: ./b.ts
+  - name: two
+    steps: [{ call: ./a.ts#g }]

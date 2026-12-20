@@ -1,0 +1,7 @@
+tests:
+  - name: t
+    steps:
+      - call: ./m.ts
+        expect: { equal: null, match: { a: 1 } }
+      - call: ./m.ts
+        expect: { throws: { name: RangeError } }

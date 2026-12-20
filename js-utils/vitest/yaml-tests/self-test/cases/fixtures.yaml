@@ -1,0 +1,23 @@
+fixtures:
+  user: { name: a }
+  count: 2
+  list: [1]
+  team: { lead: !fixture user }
+tests:
+  - name: references in args and expectations
+    steps:
+      - call: ./m.ts#capture
+        args: [!fixture user, !fixture count]
+        expect: { equal: { args: [!fixture user, 2] } }
+      - call: ./m.ts#capture
+        args: !fixture user
+  - name: a copy per reference
+    steps:
+      - { id: lists, call: ./m.ts#id, args: [[!fixture list, !fixture list]], expect: { equal: [[1], [1]] } }
+      - { call: ./m.ts#same, args: [!from lists.0, !from lists.1], expect: { equal: false } }
+  - name: only the fixtures it references
+    steps: [{ call: ./m.ts#id, args: [!fixture count], expect: { equal: 2 } }]
+  - name: an unknown fixture
+    steps: [{ call: ./m.ts#id, args: [!fixture nope] }]
+  - name: a fixture that uses another
+    steps: [{ call: ./m.ts#id, args: [!fixture team] }]

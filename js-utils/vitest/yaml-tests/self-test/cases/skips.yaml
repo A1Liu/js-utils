@@ -1,0 +1,13 @@
+fixtures:
+  db: !factory { call: ./m.ts#open, args: [db] }
+tests:
+  - name: a step
+    steps: [{ call: ./m.ts#id, args: [!fixture db] }, { call: ./m.ts#skipping }]
+  - name: a step expecting a throw
+    steps: [{ call: ./m.ts#id, args: [!fixture db] }, { call: ./m.ts#skipping, expect: { throws: true } }]
+  - name: a todo step
+    steps: [{ call: ./m.ts#id, args: [!fixture db] }, { call: ./m.ts#skipping, expect: { todo: true, equal: 1 } }]
+  - name: a todo step expecting a throw
+    steps: [{ call: ./m.ts#id, args: [!fixture db] }, { call: ./m.ts#skipping, expect: { todo: true, throws: true } }]
+  - name: a todo step expecting to pass
+    steps: [{ call: ./m.ts#id, args: [!fixture db] }, { call: ./m.ts#skipping, expect: { todo: true, passes: true } }]

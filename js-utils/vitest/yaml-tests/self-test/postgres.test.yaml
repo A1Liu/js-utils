@@ -1,0 +1,23 @@
+tests:
+  - name: connects to nothing without DATABASE_URL
+    env: { DATABASE_URL: "" }
+    steps:
+      - call: ../postgres.ts#connect
+        expect: { equal: null }
+
+  - name: skips a step without a connection, or fails when asked
+    steps:
+      - call: ./harness.ts#run
+        params: { file: cases/postgres.yaml }
+        expect:
+          equal:
+            a query: &skipped { status: skipped, note: DATABASE_URL is not set }
+            a rows check: *skipped
+            a query asked to fail:
+              status: failed
+              error:
+                {
+                  name: Error,
+                  message: DATABASE_URL is not set,
+                  at: [step 12:9],
+                }

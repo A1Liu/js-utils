@@ -1,0 +1,2 @@
+fixtures: { a: [!from s] }
+tests: [{ name: t, steps: [{ call: ./m.ts }] }]

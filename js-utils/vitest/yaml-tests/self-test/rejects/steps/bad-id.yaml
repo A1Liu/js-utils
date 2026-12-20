@@ -1,0 +1,1 @@
+tests: [{ name: a, steps: [{ id: a.b, call: ./m.ts }] }]

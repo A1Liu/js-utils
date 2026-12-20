@@ -1,0 +1,11 @@
+tests:
+  - name: params for a function
+    steps: [{ call: ./m.ts#add, params: { a: 1 }, expect: { todo: true, equal: 1 } }]
+  - name: args that aren't a list
+    steps: [{ call: ./m.ts#add, args: 1, expect: { todo: true, equal: 1 } }]
+  - name: an export that can't run
+    steps: [{ call: ./m.ts#notAStep, expect: { todo: true, equal: 1 } }]
+  - name: no call and no default
+    steps: [{ args: [], expect: { todo: true, equal: 1 } }]
+  - name: args that can't be evaluated
+    steps: [{ call: ./m.ts#add, args: [!fixture typo, 1], expect: { todo: true, equal: 1 } }]

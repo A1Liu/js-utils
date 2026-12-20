@@ -1,0 +1,13 @@
+tests:
+  - name: a query
+    steps:
+      - call: ../../postgres.ts#query
+        params: { db: null, sql: SELECT 1 }
+  - name: a rows check
+    steps:
+      - call: ../../postgres.ts#rows
+        params: { db: null, table: items, rows: [] }
+  - name: a query asked to fail
+    steps:
+      - call: ../../postgres.ts#query
+        params: { db: null, sql: SELECT 1, whenUnavailable: fail }

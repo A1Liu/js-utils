@@ -1,0 +1,3 @@
+defaults: { tests: { params: { a: !from s } } }
+tests: [{ name: a, steps: [{ call: ./m.ts }] }]
+expect: { throws: "a-step-output-in-defaults.yaml:1:41: no fixture has name s" }

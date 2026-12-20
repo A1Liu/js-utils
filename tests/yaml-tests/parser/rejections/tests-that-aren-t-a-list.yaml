@@ -1,0 +1,2 @@
+tests: { name: a }
+expect: { throws: "tests-that-aren-t-a-list.yaml:1:8: tests must be a list" }

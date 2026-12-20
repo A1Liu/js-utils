@@ -1,0 +1,2 @@
+tests: [{ name: a, steps: [{ call: ./m.ts, expect: { todo: true } }] }]
+expect: { throws: "todo-without-an-expectation.yaml:1:52: expect takes equal, match, throws and passes" }

@@ -1,0 +1,2 @@
+tests: [{ name: a, steps: [{ call: ./m.ts, expect: { throws: true, equal: 1 } }] }]
+expect: { throws: "a-throw-and-a-value-in-one-expect.yaml:1:52: expect can't check both a throw and a value" }

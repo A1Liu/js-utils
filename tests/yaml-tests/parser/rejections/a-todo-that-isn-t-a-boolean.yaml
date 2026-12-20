@@ -1,0 +1,2 @@
+tests: [{ name: a, steps: [{ call: ./m.ts, expect: { todo: yes, equal: 1 } }] }]
+expect: { throws: "a-todo-that-isn-t-a-boolean.yaml:1:60: todo must be true or false" }

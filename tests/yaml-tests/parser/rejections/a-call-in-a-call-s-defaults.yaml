@@ -1,0 +1,3 @@
+defaults: { calls: { ./m.ts: { call: ./m.ts#g } } }
+tests: [{ name: a, steps: [{ call: ./m.ts }] }]
+expect: { throws: "a-call-in-a-call-s-defaults.yaml:1:38: the defaults for ./m.ts doesn't take call" }

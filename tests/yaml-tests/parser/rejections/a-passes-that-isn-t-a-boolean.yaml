@@ -1,0 +1,2 @@
+tests: [{ name: a, steps: [{ call: ./m.ts, expect: { passes: 1 } }] }]
+expect: { throws: "a-passes-that-isn-t-a-boolean.yaml:1:62: passes must be true or false" }

@@ -8,7 +8,7 @@ describe("parseYamlTests", () => {
   it("lists each module once, in first-use order", () => {
     const { modules, fixtures, tests } = parse(`
 fixtures:
-  db: !factory { call: ./db.ts#open }
+  db: !call { call: ./db.ts#open }
 tests:
   - name: one
     steps:
@@ -20,8 +20,8 @@ tests:
 
     expect(modules).toEqual(["./db.ts", "./a.ts", "./b.ts"]);
     expect(fixtures.get("db")).toMatchObject({
-      kind: "factory",
-      func: { module: "./db.ts", export: "open" },
+      kind: "call",
+      step: { call: { module: "./db.ts", export: "open" } },
     });
     expect(tests[0].steps[1].call).toEqual({
       module: "./b.ts",
@@ -56,8 +56,9 @@ tests:
   it("keeps defaults apart from steps, for the runtime to merge", () => {
     const { defaults, tests } = parse(`
 defaults:
-  call: ./m.ts#f
-  params: { a: 1 }
+  tests:
+    call: ./m.ts#f
+    params: { a: 1 }
 tests:
   - name: t
     steps:
@@ -67,7 +68,7 @@ tests:
 `);
     const [first, second] = tests[0].steps;
 
-    expect(defaults).toMatchObject({
+    expect(defaults.tests).toMatchObject({
       call: { module: "./m.ts", export: "f" },
       params: { kind: "map" },
     });
@@ -92,6 +93,30 @@ tests:
     expect(defaults.calls.get("./m.ts#g")).toMatchObject({
       params: { kind: "map" },
     });
+  });
+
+  it("parses fixtures in order, with the ones each step uses", () => {
+    const { fixtures, tests } = parse(`
+fixtures:
+  a: !call { call: ./m.ts#f }
+  b: !call { call: ./m.ts#g, args: [!from a.x] }
+defaults:
+  calls: { ./m.ts#h: { params: { a: !from a } } }
+tests:
+  - name: t
+    steps:
+      - { call: ./m.ts#h }
+      - { call: ./m.ts#g, args: [!from b] }
+  - name: u
+    steps: [{ call: ./m.ts#f }]
+`);
+
+    expect([...fixtures.keys()]).toEqual(["a", "b"]);
+    expect(fixtures.get("b")).toMatchObject({
+      kind: "call",
+      step: { call: { module: "./m.ts", export: "g" }, uses: ["a"] },
+    });
+    expect(tests[0].steps.map(({ uses }) => uses)).toEqual([[], ["b"]]);
   });
 
   it("parses expectations", () => {
@@ -193,8 +218,18 @@ tests:
     ],
     [
       "defaults with args and params",
-      `defaults: { args: [], params: {} }\ntests: [{ name: a, steps: [${step}] }]`,
-      /defaults sets both args and params/,
+      `defaults: { tests: { args: [], params: {} } }\ntests: [{ name: a, steps: [${step}] }]`,
+      /defaults.tests sets both args and params/,
+    ],
+    [
+      "a call in defaults, outside tests",
+      `defaults: { call: ./m.ts }\ntests: [{ name: a, steps: [${step}] }]`,
+      /defaults doesn't take call/,
+    ],
+    [
+      "a misspelled key in defaults.tests",
+      `defaults: { tests: { cal: ./m.ts } }\ntests: [{ name: a, steps: [${step}] }]`,
+      /defaults.tests doesn't take cal/,
     ],
     [
       "a misspelled key in defaults",
@@ -219,12 +254,12 @@ tests:
     [
       "a step output in a call's defaults",
       `defaults: { calls: { ./m.ts: { params: { a: !from s } } } }\ntests: [{ name: a, steps: [${step}] }]`,
-      /!from only works in a test's steps/,
+      /no fixture has name s/,
     ],
     [
       "a step output in defaults",
-      `defaults: { params: { a: !from s } }\ntests: [{ name: a, steps: [${step}] }]`,
-      /!from only works in a test's steps/,
+      `defaults: { tests: { params: { a: !from s } } }\ntests: [{ name: a, steps: [${step}] }]`,
+      /no fixture has name s/,
     ],
     [
       "an empty expect",
@@ -269,22 +304,22 @@ tests:
     [
       "an unknown step",
       "tests: [{ name: t, steps: [{ call: ./m.ts, args: [!from s] }] }]",
-      /x\.test\.yaml:1:57: no earlier step has id s/,
+      /x\.test\.yaml:1:57: no earlier step or fixture has id s/,
     ],
     [
       "a later step",
       "tests: [{ name: t, steps: [{ call: ./m.ts, args: [!from s] }, { id: s, call: ./m.ts }] }]",
-      /no earlier step has id s/,
+      /no earlier step or fixture has id s/,
     ],
     [
       "a step's own output",
       "tests: [{ name: t, steps: [{ id: s, call: ./m.ts, args: [!from s] }] }]",
-      /no earlier step has id s/,
+      /no earlier step or fixture has id s/,
     ],
     [
       "a step output in a fixture",
       `fixtures: { a: [!from s] }\ntests: [{ name: t, steps: [${step}] }]`,
-      /!from only works in a test's steps/,
+      /no fixture above has name/,
     ],
     [
       "a misspelled key on a step",

@@ -1,34 +1,30 @@
 import { isMap, isScalar, LineCounter, parseDocument, type Node } from "yaml";
 import {
+  ID,
+  INPUT,
   parseExpr,
   parseFixtures,
+  parseInput,
   type Expr,
+  type ExprCall,
   type ModuleRef,
   type ParseContext,
+  type ParsedInput,
   type Scope,
 } from "./expr.js";
 import {
-  factoryTag,
-  fixtureTag,
+  CALL,
+  callTag,
+  FROM,
   fromTag,
   TreeReader,
   YamlTestsError,
   type Location,
 } from "./tree.js";
 
-export type { ModuleRef } from "./expr.js";
+export type { ModuleRef, ParsedInput } from "./expr.js";
 export type { Location } from "./tree.js";
 export { YamlTestsError } from "./tree.js";
-
-/**
- * What a step calls, and with what: `args: x` is `params: { args: x }`. The
- * runtime merges each into the file's defaults.
- */
-export interface ParsedInput {
-  call?: ModuleRef;
-  params?: Expr;
-  location: Location;
-}
 
 export interface ParsedStep extends ParsedInput {
   id?: string;
@@ -55,12 +51,17 @@ export interface ParsedTest {
   location: Location;
 }
 
-/** The file's defaults, and per call, by `module#export`, defaults merged after them. */
-export interface ParsedDefaults extends ParsedInput {
+/**
+ * What a test step's call and params default to, then per call, by
+ * `module#export`, defaults merged after those, `!call`s included.
+ */
+export interface ParsedDefaults {
+  tests: ParsedInput;
   calls: Map<string, ParsedInput>;
 }
 
 export interface ParsedFile {
+  /** In the file's order, so each can use the ones above it. */
   fixtures: Map<string, Expr>;
   defaults: ParsedDefaults;
   tests: Array<ParsedTest>;
@@ -74,12 +75,7 @@ const FILE = {
   defaults: "unknown?",
   tests: "unknown",
 } as const;
-const INPUT = {
-  call: "string?",
-  args: "unknown?",
-  params: "unknown?",
-} as const;
-const DEFAULTS = { ...INPUT, calls: "unknown?" } as const;
+const DEFAULTS = { tests: "unknown?", calls: "unknown?" } as const;
 const CALL_DEFAULTS = { args: "unknown?", params: "unknown?" } as const;
 const STEP = { ...INPUT, id: "string?", expect: "unknown?" } as const;
 const TEST = {
@@ -103,10 +99,24 @@ export function parseYamlTests(source: string, file: string): ParsedFile {
   const doc = parseDocument(source, {
     merge: true,
     lineCounter,
-    customTags: [fixtureTag, factoryTag, fromTag],
+    customTags: [callTag, fromTag],
   });
   if (doc.errors.length > 0) {
     throw new YamlTestsError(`${file}: ${doc.errors[0].message}`);
+  }
+  const unknownTag = doc.warnings.find(
+    ({ code }) => code === "TAG_RESOLVE_FAILED",
+  );
+  if (unknownTag) {
+    const [{ line, col } = { line: 0, col: 0 }] = unknownTag.linePos ?? [];
+    const tag = /Unresolved tag: (\S+)/.exec(unknownTag.message)?.[1];
+    const message =
+      tag === CALL
+        ? `${CALL} takes a step: call, and args or params`
+        : tag === FROM
+          ? `${FROM} takes a step id or fixture name`
+          : `unknown tag ${tag}; YAML tests take ${CALL} and ${FROM}`;
+    throw new YamlTestsError(`${file}:${line}:${col}: ${message}`);
   }
   if (!doc.contents) throw new YamlTestsError(`${file}: the file is empty`);
 
@@ -120,6 +130,8 @@ export function parseYamlTests(source: string, file: string): ParsedFile {
       modules.add(parsed.module);
       return parsed;
     },
+    fixtures: new Set(),
+    used: new Set(),
   };
 
   const fixtures = root.fixtures
@@ -127,7 +139,10 @@ export function parseYamlTests(source: string, file: string): ParsedFile {
     : new Map<string, Expr>();
   const defaults: ParsedDefaults = root.defaults
     ? parseDefaults(ctx, root.defaults)
-    : { location: reader.locate(doc.contents), calls: new Map() };
+    : {
+        tests: { location: reader.locate(doc.contents), uses: [] },
+        calls: new Map(),
+      };
   const env = parseEnv(ctx, root.env);
   const tests = reader.expectList(root.tests, "tests");
   if (tests.items.length === 0) {
@@ -135,16 +150,52 @@ export function parseYamlTests(source: string, file: string): ParsedFile {
   }
   const parsed = tests.items.map((test) => parseTest(ctx, test, env));
 
-  const called = new Set(
-    parsed.flatMap(({ steps }) =>
-      steps.flatMap(({ call = defaults.call }) => (call ? [refKey(call)] : [])),
+  // A fixture only uses the ones above it, so none waits on itself.
+  const above = new Set<string>();
+  const fixtureCalls: Array<ExprCall> = [];
+  for (const [name, expr] of fixtures) {
+    for (const call of callsIn(expr)) {
+      fixtureCalls.push(call);
+      const missing = defaults.calls
+        .get(refKey(call.step.call))
+        ?.uses.find((id) => !above.has(id));
+      if (missing !== undefined) {
+        reader.fail(
+          call.location,
+          `fixture ${name} uses ${missing} through defaults.calls, which isn't above it`,
+        );
+      }
+    }
+    above.add(name);
+  }
+
+  const called = new Set([
+    ...parsed.flatMap(({ steps }) =>
+      steps.flatMap(({ call = defaults.tests.call }) =>
+        call ? [refKey(call)] : [],
+      ),
     ),
-  );
+    ...fixtureCalls.map(({ step }) => refKey(step.call)),
+  ]);
   for (const [key, { location }] of defaults.calls) {
     if (!called.has(key)) reader.fail(location, `no step calls ${key}`);
   }
 
   return { fixtures, defaults, tests: parsed, modules: [...modules] };
+}
+
+/** The `!call`s in `expr`, outermost first. */
+function callsIn(expr: Expr): Array<ExprCall> {
+  switch (expr.kind) {
+    case "call":
+      return [expr, ...(expr.step.params ? callsIn(expr.step.params) : [])];
+    case "map":
+      return [...expr.entries.values()].flatMap(callsIn);
+    case "array":
+      return expr.items.flatMap(callsIn);
+    default:
+      return [];
+  }
 }
 
 function parseDefaults(ctx: ParseContext, node: Node): ParsedDefaults {
@@ -162,10 +213,16 @@ function parseDefaults(ctx: ParseContext, node: Node): ParsedDefaults {
       if (calls.has(key)) {
         reader.fail(reader.locate(value), `two defaults for ${key}`);
       }
-      calls.set(key, parseInput(ctx, value, "defaults", what));
+      calls.set(key, parseInput(ctx, value, "calls", what));
     }
   }
-  return { ...parseInput(ctx, node, "defaults", "defaults"), calls };
+  const tests = fields.tests
+    ? parseInput(ctx, fields.tests, "defaults", "defaults.tests")
+    : { location: reader.locate(node), uses: [] };
+  if (fields.tests) {
+    reader.expectShape(fields.tests, "defaults.tests", INPUT, { strict: true });
+  }
+  return { tests, calls };
 }
 
 function parseTest(
@@ -196,6 +253,9 @@ function parseTest(
     if (ids.has(parsed.id)) {
       reader.fail(parsed.location, `two steps have id ${parsed.id}`);
     }
+    if (ctx.fixtures.has(parsed.id)) {
+      reader.fail(parsed.location, `a fixture has name ${parsed.id} too`);
+    }
     ids.add(parsed.id);
     return parsed;
   });
@@ -213,39 +273,13 @@ function parseStep(ctx: ParseContext, node: Node, scope: Scope): ParsedStep {
   const { reader } = ctx;
   const fields = reader.expectShape(node, "a step", STEP, { strict: true });
   const location = reader.locate(node);
-  if (fields.id !== undefined && !/^[A-Za-z_][\w-]*$/.test(fields.id)) {
+  if (fields.id !== undefined && !ID.test(fields.id)) {
     reader.fail(location, "a step id is letters, digits, _ and -");
   }
   return {
     ...parseInput(ctx, node, scope, "a step"),
     id: fields.id,
     expect: fields.expect && parseExpect(ctx, fields.expect, scope),
-  };
-}
-
-function parseInput(
-  ctx: ParseContext,
-  node: Node,
-  scope: Scope,
-  what: string,
-): ParsedInput {
-  const { reader } = ctx;
-  const fields = reader.expectShape(node, what, INPUT);
-  const location = reader.locate(node);
-  if (fields.args && fields.params) {
-    reader.fail(location, `${what} sets both args and params`);
-  }
-
-  let params = fields.params && parseExpr(ctx, fields.params, scope);
-  if (fields.args) {
-    const args = parseExpr(ctx, fields.args, scope);
-    const entries = new Map([["args", args]]);
-    params = { kind: "map", entries, location: args.location };
-  }
-  return {
-    call: fields.call === undefined ? undefined : ctx.ref(fields.call),
-    params,
-    location,
   };
 }
 

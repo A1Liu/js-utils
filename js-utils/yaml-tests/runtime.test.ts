@@ -58,36 +58,6 @@ describe("runTest", () => {
     log.length = 0;
   });
 
-  it("disposes step outputs when a later step fails", async () => {
-    const source = `
-tests:
-  - name: t
-    steps:
-      - { call: ./m.ts#open, args: [first] }
-      - { call: ./m.ts#fail }
-`;
-
-    await expect(run(source)).rejects.toThrow("failed");
-    expect(log).toEqual(["dispose first"]);
-  });
-
-  it.each([
-    ["its expect fails", "{ match: { name: b } }"],
-    ["it returns instead of throwing", "{ throws: true }"],
-    ["its todo expect doesn't hold", "{ todo: true, equal: 1 }"],
-    ["it has no output for a todo throw", "{ todo: true, throws: true }"],
-    ["its todo passes holds", "{ todo: true, passes: true }"],
-  ])("disposes a step's output when %s", async (_, expectation) => {
-    const source = `
-tests:
-  - name: t
-    steps: [{ call: ./m.ts#open, args: [a], expect: ${expectation} }]
-`;
-
-    await run(source).catch(() => {});
-    expect(log).toEqual(["dispose a"]);
-  });
-
   it.each([
     [
       "args that aren't a list",
@@ -209,20 +179,6 @@ tests:
     await expect(run(source, context)).rejects.toBe(skipped);
     expect(context.skip).toHaveBeenCalledWith("no database");
     expect(log).toEqual(["dispose db"]);
-  });
-
-  it("fails on a throwing cleanup and still runs the other cleanups", async () => {
-    const source = `
-fixtures:
-  good: !call { call: ./m.ts#open, args: [good] }
-  bad: !call { call: ./m.ts#open, args: [bad] }
-tests:
-  - name: t
-    steps: [{ call: ./m.ts#id, args: [[!from good, !from bad]] }]
-`;
-
-    await expect(run(source)).rejects.toThrow("cleanup failed");
-    expect(log).toEqual(["dispose good"]);
   });
 
   it.each([

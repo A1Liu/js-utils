@@ -1,0 +1,45 @@
+tests:
+  - name: a value
+    steps:
+      - &before { call: ../../cases.ts#record, args: [before] }
+      - { call: ../../cases.ts#add, args: [1, 2], expect: { todo: true, equal: 3 } }
+      - &after { call: ../../cases.ts#record, args: [after] }
+  - name: a pass
+    steps:
+      - *before
+      - { call: ../../cases.ts#add, args: [1, 2], expect: { todo: true, passes: true } }
+      - *after
+  - name: a throw
+    steps:
+      - *before
+      - { call: ../../cases.ts#fail, expect: { todo: true, throws: failed } }
+      - *after
+expect:
+  equal:
+    a value:
+      status: failed
+      error:
+        name: Error
+        message: this expectation holds now, so remove todo
+        at:
+          - todo 5:67
+      log:
+        - before
+    a pass:
+      status: failed
+      error:
+        name: Error
+        message: this expectation holds now, so remove todo
+        at:
+          - todo 10:67
+      log:
+        - before
+    a throw:
+      status: failed
+      error:
+        name: Error
+        message: this expectation holds now, so remove todo
+        at:
+          - todo 15:54
+      log:
+        - before

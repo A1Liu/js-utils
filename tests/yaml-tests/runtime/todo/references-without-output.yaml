@@ -1,0 +1,45 @@
+tests:
+  - name: threw
+    steps:
+      - { id: s, call: ../../cases.ts#fail, expect: { todo: true, equal: 1 } }
+      - { call: ../../cases.ts#id, args: [!from s] }
+  - name: returned
+    steps:
+      - { id: s, call: ../../cases.ts#add, args: [1, 2], expect: { todo: true, throws: true } }
+      - { call: ../../cases.ts#id, args: [!from s] }
+  - name: threw, expected to pass
+    steps:
+      - { id: s, call: ../../cases.ts#fail, expect: { todo: true, passes: true } }
+      - { call: ../../cases.ts#id, args: [!from s] }
+expect:
+  equal:
+    threw:
+      status: failed
+      error:
+        name: TypeError
+        message: "s has no output: it threw, and its expect is todo"
+        at:
+          - from 5:49
+      annotations:
+        - message: "4:61: failed"
+          type: todo
+    returned:
+      status: failed
+      error:
+        name: TypeError
+        message: "s has no output: it didn't throw, and its expect is todo"
+        at:
+          - from 9:49
+      annotations:
+        - message: "8:74: expected the call to throw, but it returned 3"
+          type: todo
+    threw, expected to pass:
+      status: failed
+      error:
+        name: TypeError
+        message: "s has no output: it threw, and its expect is todo"
+        at:
+          - from 13:49
+      annotations:
+        - message: "12:61: failed"
+          type: todo

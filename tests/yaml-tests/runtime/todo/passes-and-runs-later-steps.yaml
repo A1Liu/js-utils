@@ -1,0 +1,80 @@
+tests:
+  - name: a value differs
+    steps:
+      - { call: ../../cases.ts#add, args: [1, 2], expect: { todo: true, equal: 4 } }
+      - &after { call: ../../cases.ts#record, args: [after] }
+  - name: a value doesn't match
+    steps:
+      - { call: ../../cases.ts#id, args: [{ a: 1 }], expect: { todo: true, match: { a: 2 } } }
+      - *after
+  - name: a call throws instead of returning
+    steps:
+      - { call: ../../cases.ts#fail, expect: { todo: true, equal: 1 } }
+      - *after
+  - name: a call still throws
+    steps:
+      - { call: ../../cases.ts#fail, expect: { todo: true, passes: true } }
+      - *after
+  - name: a call throws something else
+    steps:
+      - { call: ../../cases.ts#fail, expect: { todo: true, throws: { message: other } } }
+      - *after
+  - name: a call doesn't throw yet
+    steps:
+      - { call: ../../cases.ts#add, args: [1, 2], expect: { todo: true, throws: true } }
+      - *after
+  - name: a call doesn't throw the message yet
+    steps:
+      - { call: ../../cases.ts#add, args: [1, 2], expect: { todo: true, throws: failed } }
+      - *after
+expect:
+  equal:
+    a value differs:
+      status: passed
+      log:
+        - after
+      annotations:
+        - message: "4:67: expected 3 to deeply equal 4"
+          type: todo
+    a value doesn't match:
+      status: passed
+      log:
+        - after
+      annotations:
+        - message: "8:70: expected { a: 1 } to match object { a: 2 }"
+          type: todo
+    a call throws instead of returning:
+      status: passed
+      log:
+        - after
+      annotations:
+        - message: "12:54: failed"
+          type: todo
+    a call still throws:
+      status: passed
+      log:
+        - after
+      annotations:
+        - message: "16:54: failed"
+          type: todo
+    a call throws something else:
+      status: passed
+      log:
+        - after
+      annotations:
+        - message: "20:54: expected 'failed' to contain 'other'"
+          type: todo
+    a call doesn't throw yet:
+      status: passed
+      log:
+        - after
+      annotations:
+        - message: "24:67: expected the call to throw, but it returned 3"
+          type: todo
+    a call doesn't throw the message yet:
+      status: passed
+      log:
+        - after
+      annotations:
+        - message: "28:67: expected the call to throw, but it returned 3"
+          type: todo

@@ -9,9 +9,9 @@ tests:
             references in args and expectations:
               status: passed
               log:
-                - test: references in args and expectations
+                - testContext: true
                   params: { args: [{ name: a }, 2] }
-                - test: references in args and expectations
+                - testContext: true
                   params: { args: { name: a } }
             a copy per reference: { status: passed }
             only the fixtures it references: { status: passed }

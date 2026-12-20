@@ -42,13 +42,18 @@ function rejection(folder: string, name: string): string {
   } catch (error) {
     if (!(error instanceof YamlTestsError)) return String(error);
     const [line] = error.message.split("\n");
-    return line.startsWith(`${name}:`)
-      ? line.slice(name.length + 1).trimStart()
-      : line;
+    if (!line.startsWith(`${name}:`)) return `without the file name: ${line}`;
+    return line.slice(name.length + 1).trimStart();
   }
 }
 
 const log: Array<unknown> = [];
+let current: TestContext | undefined;
+
+/** The context `run` gives the test it's running. */
+export function currentContext(): TestContext | undefined {
+  return current;
+}
 
 /** Adds `entry` to the running test's `log`. */
 export function record(entry: unknown): void {
@@ -124,6 +129,7 @@ async function outcome(
       annotations.push({ message, type });
     },
   } as unknown as TestContext;
+  current = context;
 
   const withRecords = (result: Outcome): Outcome => ({
     ...result,

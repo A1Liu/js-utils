@@ -9,8 +9,8 @@ tests:
             t:
               status: passed
               log:
-                - { test: t, params: { a: 1 } }
-                - { test: t, params: { args: [1, 2] } }
+                - { testContext: true, params: { a: 1 } }
+                - { testContext: true, params: { args: [1, 2] } }
 
   - name: merges defaults into each step, at every level
     steps:
@@ -20,8 +20,14 @@ tests:
             t:
               status: passed
               log:
-                - { test: t, params: { a: { b: 1, c: 3 }, list: [2], keep: 3 } }
-                - { test: t, params: { a: { b: 1, c: 2 }, list: [1], keep: 3 } }
+                - {
+                    testContext: true,
+                    params: { a: { b: 1, c: 3 }, list: [2], keep: 3 },
+                  }
+                - {
+                    testContext: true,
+                    params: { a: { b: 1, c: 2 }, list: [1], keep: 3 },
+                  }
 
   - name: replaces a default that isn't a plain object
     steps:
@@ -31,7 +37,7 @@ tests:
             t:
               status: passed
               log:
-                - { test: t, params: { db: { name: b, parts: [] } } }
+                - { testContext: true, params: { db: { name: b, parts: [] } } }
                 - dispose b
                 - dispose a
 

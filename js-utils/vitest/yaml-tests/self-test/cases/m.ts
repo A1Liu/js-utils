@@ -1,5 +1,5 @@
 import type { Step } from "../../types.js";
-import { record } from "../harness.js";
+import { currentContext, record } from "../harness.js";
 
 export { record };
 
@@ -31,10 +31,10 @@ export const notAStep = { name: "x" };
 
 export const skipping: Step = { run: ({ skip }) => skip("no database") };
 
-/** Records the name of the test it runs in, and its params. */
+/** Records whether it got the running test's context, and its params. */
 export const capture: Step = {
   run: (context, params) => {
-    record({ test: context.task.name, params });
+    record({ testContext: context === currentContext(), params });
     return params;
   },
 };

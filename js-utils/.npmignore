@@ -1,3 +1,6 @@
 *.test.ts
 *.tsbuildinfo
 tsconfig.test.json
+*.test.yaml
+vitest.config.ts
+vitest/yaml-tests/self-test

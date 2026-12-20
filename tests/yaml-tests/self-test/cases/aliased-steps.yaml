@@ -1,0 +1,7 @@
+tests:
+  - name: a
+    steps: &shared
+      - call: ./m.ts
+      - call: ./m.ts
+  - name: b
+    steps: *shared

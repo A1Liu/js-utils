@@ -8,3 +8,6 @@
 /pnpm-lock.yaml
 /.env
 
+# Inputs whose layout the YAML tests runner is tested on
+/tests/yaml-tests/self-test/cases
+/tests/yaml-tests/self-test/rejects

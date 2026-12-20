@@ -1,0 +1,2 @@
+defaults: { args: [], params: {} }
+tests: [{ name: a, steps: [{ call: ./m.ts }] }]

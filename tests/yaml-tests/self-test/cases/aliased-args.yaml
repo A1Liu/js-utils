@@ -1,0 +1,5 @@
+tests:
+  - name: a
+    steps: [{ call: ./m.ts, args: &args [1] }]
+  - name: b
+    steps: [{ call: ./m.ts, args: *args }]

@@ -2,14 +2,14 @@
 //
 //   fixtures:
 //     db: !factory
-//       call: "@a1liu/js-utils/vitest/yaml-tests/postgres#connect"
+//       call: "@a1liu/js-utils/yaml-tests/postgres#connect"
 //       args: [{ setup: "CREATE TABLE items (id int, name text)" }]
 //   tests:
 //     - name: inserts
 //       steps:
-//         - call: "@a1liu/js-utils/vitest/yaml-tests/postgres#query"
+//         - call: "@a1liu/js-utils/yaml-tests/postgres#query"
 //           params: { db: !fixture db, sql: "INSERT INTO items VALUES (1, 'a')" }
-//         - call: "@a1liu/js-utils/vitest/yaml-tests/postgres#rows"
+//         - call: "@a1liu/js-utils/yaml-tests/postgres#rows"
 //           params: { db: !fixture db, table: items, rows: [{ id: 1 }] }
 
 import stringify from "fast-json-stable-stringify";

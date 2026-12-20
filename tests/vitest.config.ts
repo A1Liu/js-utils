@@ -1,4 +1,4 @@
-import { yamlTests } from "@a1liu/js-utils/vitest/yaml-tests";
+import { yamlTests } from "@a1liu/js-utils/yaml-tests";
 import { defineConfig } from "vitest/config";
 
 // Load DATABASE_URL (and anything else) from a local .env file when present.

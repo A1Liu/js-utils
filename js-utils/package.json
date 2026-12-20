@@ -35,13 +35,13 @@
       "types": "./dist/postgres/queue.d.ts",
       "import": "./dist/postgres/queue.js"
     },
-    "./vitest/yaml-tests": {
-      "types": "./dist/vitest/yaml-tests/index.d.ts",
-      "import": "./dist/vitest/yaml-tests/index.js"
+    "./yaml-tests": {
+      "types": "./dist/yaml-tests/index.d.ts",
+      "import": "./dist/yaml-tests/index.js"
     },
-    "./vitest/yaml-tests/postgres": {
-      "types": "./dist/vitest/yaml-tests/postgres.d.ts",
-      "import": "./dist/vitest/yaml-tests/postgres.js"
+    "./yaml-tests/postgres": {
+      "types": "./dist/yaml-tests/postgres.d.ts",
+      "import": "./dist/yaml-tests/postgres.js"
     },
     ".": {
       "types": "./dist/index.d.ts",
@@ -65,11 +65,11 @@
       "postgres/queue": [
         "dist/postgres/queue.d.ts"
       ],
-      "vitest/yaml-tests": [
-        "dist/vitest/yaml-tests/index.d.ts"
+      "yaml-tests": [
+        "dist/yaml-tests/index.d.ts"
       ],
-      "vitest/yaml-tests/postgres": [
-        "dist/vitest/yaml-tests/postgres.d.ts"
+      "yaml-tests/postgres": [
+        "dist/yaml-tests/postgres.d.ts"
       ]
     }
   },

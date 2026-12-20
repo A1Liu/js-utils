@@ -82,6 +82,23 @@ tests:
     expect([...(second.params as ExprMap).entries.keys()]).toEqual(["args"]);
   });
 
+  it("keys a call's defaults by module#export", () => {
+    const { defaults } = parse(`
+defaults:
+  calls:
+    ./m.ts: { args: [1] }
+    ./m.ts#g: { params: { a: 1 } }
+tests:
+  - name: t
+    steps: [{ call: ./m.ts#default }, { call: ./m.ts#g }]
+`);
+
+    expect([...defaults.calls.keys()]).toEqual(["./m.ts#default", "./m.ts#g"]);
+    expect(defaults.calls.get("./m.ts#g")).toMatchObject({
+      params: { kind: "map" },
+    });
+  });
+
   it("parses expectations", () => {
     const { tests } = parse(`
 tests:
@@ -194,6 +211,31 @@ tests:
       "defaults with args and params",
       `defaults: { args: [], params: {} }\ntests: [{ name: a, steps: [${step}] }]`,
       /defaults sets both args and params/,
+    ],
+    [
+      "a misspelled key in defaults",
+      `defaults: { cals: {} }\ntests: [{ name: a, steps: [${step}] }]`,
+      /defaults doesn't take cals/,
+    ],
+    [
+      "a call's defaults that no step calls",
+      `defaults: { calls: { ./m.ts#g: { args: [] } } }\ntests: [{ name: a, steps: [${step}] }]`,
+      /x\.test\.yaml:1:32: no step calls \.\/m\.ts#g/,
+    ],
+    [
+      "a call in a call's defaults",
+      `defaults: { calls: { ./m.ts: { call: ./m.ts#g } } }\ntests: [{ name: a, steps: [${step}] }]`,
+      /the defaults for \.\/m\.ts doesn't take call/,
+    ],
+    [
+      "two defaults for one call",
+      `defaults: { calls: { ./m.ts: {}, ./m.ts#default: {} } }\ntests: [{ name: a, steps: [${step}] }]`,
+      /two defaults for \.\/m\.ts#default/,
+    ],
+    [
+      "a step output in a call's defaults",
+      `defaults: { calls: { ./m.ts: { params: { a: !from s } } } }\ntests: [{ name: a, steps: [${step}] }]`,
+      /!from only works in a test's steps/,
     ],
     [
       "a step output in defaults",

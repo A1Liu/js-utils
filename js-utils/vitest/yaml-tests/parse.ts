@@ -55,9 +55,14 @@ export interface ParsedTest {
   location: Location;
 }
 
+/** The file's defaults, and per call, by `module#export`, defaults merged after them. */
+export interface ParsedDefaults extends ParsedInput {
+  calls: Map<string, ParsedInput>;
+}
+
 export interface ParsedFile {
   fixtures: Map<string, Expr>;
-  defaults: ParsedInput;
+  defaults: ParsedDefaults;
   tests: Array<ParsedTest>;
   /** Every module the file references, in first-use order. */
   modules: Array<string>;
@@ -74,6 +79,8 @@ const INPUT = {
   args: "unknown?",
   params: "unknown?",
 } as const;
+const DEFAULTS = { ...INPUT, calls: "unknown?" } as const;
+const CALL_DEFAULTS = { args: "unknown?", params: "unknown?" } as const;
 const STEP = { ...INPUT, id: "string?", expect: "unknown?" } as const;
 const TEST = {
   name: "string",
@@ -119,19 +126,46 @@ export function parseYamlTests(source: string, file: string): ParsedFile {
     ? parseFixtures(ctx, root.fixtures)
     : new Map<string, Expr>();
   const defaults = root.defaults
-    ? parseInput(ctx, root.defaults, "defaults", "defaults")
-    : { location: reader.locate(doc.contents) };
+    ? parseDefaults(ctx, root.defaults)
+    : { location: reader.locate(doc.contents), calls: new Map() };
   const env = parseEnv(ctx, root.env);
   const tests = reader.expectList(root.tests, "tests");
   if (tests.items.length === 0) {
     return reader.fail(tests.location, "tests must not be empty");
   }
-  return {
-    fixtures,
-    defaults,
-    tests: tests.items.map((test) => parseTest(ctx, test, env)),
-    modules: [...modules],
-  };
+  const parsed = tests.items.map((test) => parseTest(ctx, test, env));
+
+  const called = new Set(
+    parsed.flatMap(({ steps }) =>
+      steps.flatMap(({ call = defaults.call }) => (call ? [refKey(call)] : [])),
+    ),
+  );
+  for (const [key, { location }] of defaults.calls) {
+    if (!called.has(key)) reader.fail(location, `no step calls ${key}`);
+  }
+
+  return { fixtures, defaults, tests: parsed, modules: [...modules] };
+}
+
+function parseDefaults(ctx: ParseContext, node: Node): ParsedDefaults {
+  const { reader } = ctx;
+  const fields = reader.expectShape(node, "defaults", DEFAULTS, {
+    strict: true,
+  });
+  const calls = new Map<string, ParsedInput>();
+  if (fields.calls) {
+    const { entries } = reader.expectMap(fields.calls, "defaults.calls");
+    for (const [text, value] of entries) {
+      const what = `the defaults for ${text}`;
+      reader.expectShape(value, what, CALL_DEFAULTS, { strict: true });
+      const key = refKey(ctx.ref(text));
+      if (calls.has(key)) {
+        reader.fail(reader.locate(value), `two defaults for ${key}`);
+      }
+      calls.set(key, parseInput(ctx, value, "defaults", what));
+    }
+  }
+  return { ...parseInput(ctx, node, "defaults", "defaults"), calls };
 }
 
 function parseTest(
@@ -300,6 +334,11 @@ function parseThrows(ctx: ParseContext, node: Node): ExpectedThrow {
     location,
     "throws takes true, a message, or { message, name }",
   );
+}
+
+/** `ref` as `path#export`, the key of its per-call defaults. */
+export function refKey({ module, export: name }: ModuleRef): string {
+  return `${module}#${name}`;
 }
 
 /**

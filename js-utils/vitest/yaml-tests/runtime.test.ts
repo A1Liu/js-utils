@@ -103,6 +103,49 @@ tests:
     ]);
   });
 
+  it("merges a call's defaults after the file's, before the step's", async () => {
+    await run(`
+defaults:
+  params: { a: 1, b: 1, c: 1 }
+  calls:
+    ./m.ts#capture: { params: { b: 2, c: 2 } }
+tests:
+  - name: t
+    steps: [{ call: ./m.ts#capture, params: { c: 3 } }]
+`);
+
+    expect(seen.map(([, params]) => params)).toEqual([{ a: 1, b: 2, c: 3 }]);
+  });
+
+  it("keeps a call's defaults from other calls", async () => {
+    await run(`
+defaults:
+  calls: { ./m.ts#capture: { params: { db: 1 } } }
+tests:
+  - name: t
+    steps:
+      - { call: ./m.ts#add, args: [1, 2], expect: { equal: 3 } }
+      - { call: ./m.ts#capture }
+`);
+
+    expect(seen.map(([, params]) => params)).toEqual([{ db: 1 }]);
+  });
+
+  it("gives a function its call's default args", async () => {
+    const source = `
+defaults:
+  call: ./m.ts#add
+  calls: { ./m.ts#add: { args: [1, 2] } }
+tests:
+  - name: t
+    steps:
+      - expect: { equal: 3 }
+      - { args: [2, 2], expect: { equal: 4 } }
+`;
+
+    await expect(run(source)).resolves.toBeUndefined();
+  });
+
   it("replaces a default that isn't a plain object", async () => {
     await run(`
 fixtures:

@@ -1,0 +1,165 @@
+concurrent: true
+fixtures:
+  chapter: { id: 42, enabled: true }
+  bridged:
+    user_id: 1
+    remote_id: 555
+    updated_at: 2025-01-01T00:00:00Z
+    status: ok
+  ada: &ada { id: 1, email: ada@example.org, updated_at: 2025-02-01T00:00:00Z }
+  bo: { id: 2, email: bo@example.org, updated_at: 2025-03-01T00:00:00Z }
+  tables: {}
+  responses: []
+  db: !call { call: ./steps.ts#store, params: { tables: !from tables } }
+  api: !call { call: ./steps.ts#api, args: [!from responses] }
+defaults:
+  calls:
+    ./steps.ts#reconcile:
+      params: { db: !from db, api: !from api, checkpoint: 2025-06-01T00:00:00Z }
+    ./steps.ts#calls: { args: [!from api] }
+    "@a1liu/js-utils/yaml-tests/postgres#rows":
+      params: { db: !from db, table: bridges }
+tests:
+  - name: creates users newest first
+    overrides:
+      tables:
+        chapters: [!from chapter]
+        users: [!from ada, !from bo]
+    steps:
+      - call: ./steps.ts#reconcile
+        expect:
+          match:
+            considered: 2
+            ok: 2
+            oldestUpdatedAt: 2025-02-01T00:00:00.000Z
+      - call: ./steps.ts#calls
+        expect:
+          equal:
+            - method: POST
+              path: /users
+              body: { email: bo@example.org, chapter_id: 1 }
+            - {
+                method: PUT,
+                path: /users/1001,
+                body: { add_chapter_ids: [42] },
+              }
+            - method: POST
+              path: /users
+              body: { email: ada@example.org, chapter_id: 1 }
+            - {
+                method: PUT,
+                path: /users/1002,
+                body: { add_chapter_ids: [42] },
+              }
+      - call: &rows "@a1liu/js-utils/yaml-tests/postgres#rows"
+        params:
+          rows:
+            - { user_id: 2, remote_id: 1001, status: ok }
+            - { user_id: 1, remote_id: 1002, status: ok }
+
+  - name: adds every enabled chapter, in any order
+    overrides:
+      tables:
+        chapters:
+          - !from chapter
+          - { id: 43, enabled: true }
+          - { id: 44, enabled: false }
+        bridges: [!from bridged]
+        users: [!from ada]
+    steps:
+      - call: ./steps.ts#reconcile
+        expect: { match: { considered: 1, ok: 1 } }
+      - call: ./steps.ts#calls
+        expect:
+          arrayEqualsUnordered:
+            - { method: PUT, path: /users/555, body: { add_chapter_ids: [43] } }
+            - { method: PUT, path: /users/555, body: { add_chapter_ids: [42] } }
+
+  - name: retries a 500 and records a 422
+    overrides:
+      tables:
+        chapters: [!from chapter]
+        bridges: [!from bridged]
+        users:
+          - { <<: *ada, updated_at: 2025-04-01T00:00:00Z }
+          - !from bo
+      responses:
+        - { method: PUT, path: /users/555, status: 500 }
+        - method: POST
+          path: /users
+          status: 422
+          body: { error: email invalid }
+    steps:
+      - call: ./steps.ts#reconcile
+        expect: { match: { considered: 2, ok: 1, failed: 1 } }
+      - call: ./steps.ts#calls
+        expect:
+          equal:
+            - { method: PUT, path: /users/555, body: { add_chapter_ids: [42] } }
+            - { method: PUT, path: /users/555, body: { add_chapter_ids: [42] } }
+            - method: POST
+              path: /users
+              body: { email: bo@example.org, chapter_id: 1 }
+      - call: *rows
+        params:
+          rows:
+            - { user_id: 1, remote_id: 555, status: ok, error: null }
+            - user_id: 2
+              remote_id: null
+              status: failed
+              error: 'http 422: {"error":"email invalid"}'
+
+  - name: stops at the checkpoint and the limit
+    overrides:
+      tables:
+        users:
+          - !from ada
+          - !from bo
+          - { id: 3, email: cy@example.org, updated_at: 2025-07-01T00:00:00Z }
+    steps:
+      - call: ./steps.ts#reconcile
+        params: { limit: 1 }
+        expect:
+          match: { considered: 1, oldestUpdatedAt: 2025-03-01T00:00:00.000Z }
+      - call: ./steps.ts#calls
+        expect:
+          equal:
+            - method: POST
+              path: /users
+              body: { email: bo@example.org, chapter_id: 1 }
+
+  - name: refuses a root chapter of 0
+    steps:
+      - call: ./steps.ts#reconcile
+        params: { rootChapterId: 0 }
+        expect:
+          throws: { name: RangeError, message: rootChapterId must be positive }
+      - call: ./steps.ts#calls
+        expect: { equal: [] }
+
+  - name: creates a user the API deleted again
+    overrides:
+      tables:
+        chapters: [!from chapter]
+        bridges: [!from bridged]
+        users: [!from ada]
+      responses: [{ method: PUT, path: /users/555, status: 404 }]
+    steps:
+      - call: ./steps.ts#reconcile
+      - call: ./steps.ts#calls
+        expect:
+          todo: true
+          equal:
+            - { method: PUT, path: /users/555, body: { add_chapter_ids: [42] } }
+            - method: POST
+              path: /users
+              body: { email: ada@example.org, chapter_id: 1 }
+            - {
+                method: PUT,
+                path: /users/1001,
+                body: { add_chapter_ids: [42] },
+              }
+      - call: *rows
+        params:
+          rows: [{ user_id: 1, remote_id: 1001, status: ok }]
+        expect: { todo: true, passes: true }

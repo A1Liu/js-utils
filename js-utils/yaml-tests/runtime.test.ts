@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi, type TestContext } from "vitest";
+import { z } from "zod";
 import { parseYamlTests } from "./parse.js";
 import { runTest } from "./runtime.js";
 import type { Step } from "./types.js";
@@ -16,6 +17,16 @@ const modules = {
     },
     skipping: { run: ({ skip }) => skip("no database") } satisfies Step,
     capture,
+    checked: {
+      params: z
+        .object({
+          a: z.number(),
+          n: z.number().default(1),
+          o: z.object({ x: z.number() }).strict().optional(),
+        })
+        .strict(),
+      run: (_, params) => params,
+    } satisfies Step<{ a: number; n: number }>,
     notAStep: { name: "x" },
     record: (entry: string) => log.push(entry),
     nothing: () => null,
@@ -254,6 +265,70 @@ tests:
 `;
 
     await expect(run(source)).rejects.toThrow(message);
+  });
+
+  it("gives a step with a params schema what it parsed", async () => {
+    const source = `
+tests:
+  - name: t
+    steps:
+      - call: ./m.ts#checked
+        params: { a: 2 }
+        expect: { equal: { a: 2, n: 1 } }
+`;
+
+    await expect(run(source)).resolves.toBeUndefined();
+  });
+
+  it.each([
+    [
+      "an unknown param",
+      "{ a: 1, b: 2 }",
+      "./m.ts#checked doesn't take b",
+      "6:28",
+    ],
+    [
+      "a wrong param",
+      "{ a: x }",
+      "./m.ts#checked: a: Expected number, received string",
+      "6:22",
+    ],
+    ["a missing param", "{}", "./m.ts#checked: a: Required", "5:9"],
+    [
+      "an unknown key inside a param",
+      "{ a: 1, o: { x: 1, y: 2 } }",
+      "./m.ts#checked doesn't take o.y",
+      "6:28",
+    ],
+  ])("fails on %s, where it's written", async (_, params, message, at) => {
+    const source = `
+tests:
+  - name: t
+    steps:
+      - call: ./m.ts#checked
+        params: ${params}
+`;
+    const error = await run(source).catch((error: Error) => error);
+
+    expect((error as Error).message).toBe(message);
+    expect((error as Error).stack).toContain(`x.test.yaml:${at}`);
+  });
+
+  it.each([
+    ["an item missing", "[3, 4]", "[3, 3]"],
+    ["an extra item", "[3, 3, 4]", "[3, 4]"],
+    ["something that isn't a list", "{ a: 1 }", "[1]"],
+  ])("fails arrayEqualsUnordered on %s", async (_, actual, expected) => {
+    const source = `
+tests:
+  - name: t
+    steps:
+      - call: ./m.ts#id
+        args: [${actual}]
+        expect: { arrayEqualsUnordered: ${expected} }
+`;
+
+    await expect(run(source)).rejects.toThrow();
   });
 
   it("passes a step that returns, and fails one that throws", async () => {

@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { inspect } from "node:util";
+import stringify from "fast-json-stable-stringify";
 import { test, type TestContext } from "vitest";
 import type { Expr, ExprCall } from "./expr.js";
 import {
@@ -22,13 +23,15 @@ type Modules = Record<string, Record<string, unknown>>;
 /** Queues `value`'s disposal, once, and returns whether it's disposable. */
 type DisposeLater = (value: unknown) => boolean;
 
-type Checks = Array<["equal" | "match", unknown]>;
+const CHECKS = ["equal", "match", "arrayEqualsUnordered"] as const;
+
+type Checks = Array<[(typeof CHECKS)[number], unknown]>;
 
 export function defineYamlTests(file: string, modules: Modules): void {
   const parsed = parseYamlTests(readFileSync(file, "utf8"), file);
+  const order = parsed.concurrent ? test.concurrent : test.sequential;
   for (const spec of parsed.tests) {
-    const register =
-      spec.mode === "run" ? test.sequential : test.sequential[spec.mode];
+    const register = spec.mode === "run" ? order : order[spec.mode];
     register(spec.name, (context) =>
       runTest(file, spec, parsed, modules, context),
     );
@@ -42,11 +45,17 @@ export function defineYamlTests(file: string, modules: Modules): void {
 export async function runTest(
   file: string,
   spec: ParsedTest,
-  { fixtures, defaults }: Pick<ParsedFile, "fixtures" | "defaults">,
+  {
+    fixtures,
+    defaults,
+    concurrent,
+  }: Pick<ParsedFile, "fixtures" | "defaults" | "concurrent">,
   modules: Modules,
   test: TestContext,
 ): Promise<void> {
-  const restoreEnv = applyEnv(spec.env);
+  // Tests that run at once don't set env, and restoring one's snapshot would
+  // undo what the others write.
+  const restoreEnv = concurrent ? () => {} : applyEnv(spec.env);
   const disposals = new Map<unknown, () => unknown>();
   const disposeLater: DisposeLater = (value) => {
     const dispose = disposerOf(value);
@@ -65,7 +74,7 @@ export async function runTest(
       test,
     );
     const checks: Checks = [];
-    for (const kind of ["equal", "match"] as const) {
+    for (const kind of CHECKS) {
       const expr = step.expect?.[kind];
       if (expr) checks.push([kind, await evaluate(expr, env)]);
     }
@@ -161,7 +170,24 @@ async function prepare(
     return () => target(...args);
   }
   if (typeof (target as Partial<Step> | undefined)?.run === "function") {
-    return () => (target as Step).run(test, params);
+    const { params: schema } = target as Step;
+    if (!schema) return () => (target as Step).run(test, params);
+    const parsed = schema.safeParse(params);
+    if (parsed.success) return () => (target as Step).run(test, parsed.data);
+
+    const [issue] = parsed.error.issues;
+    const unknown = issue.code === "unrecognized_keys";
+    // Where the problem is: the param it's in, or the unknown key itself.
+    const path = unknown ? [...issue.path, issue.keys?.[0]] : issue.path;
+    const [key] = path;
+    const where =
+      typeof key === "string" && Object.hasOwn(params, key)
+        ? locate(key)
+        : step.location;
+    const message = unknown
+      ? `${name} doesn't take ${path.join(".")}`
+      : `${name}: ${path.length > 0 ? `${path.join(".")}: ` : ""}${issue.message}`;
+    return fail(file, "params", where, message);
   }
   return fail(
     file,
@@ -239,7 +265,11 @@ async function runStep(
       if (!outcome.ok) throw outcome.value;
       for (const [kind, expected] of checks) {
         if (kind === "equal") test.expect(outcome.value).toEqual(expected);
-        else test.expect(outcome.value).toMatchObject(expected as object);
+        else if (kind === "match") {
+          test.expect(outcome.value).toMatchObject(expected as object);
+        } else {
+          test.expect(unordered(outcome.value)).toEqual(unordered(expected));
+        }
       }
     });
   if (!expect.todo) {
@@ -258,6 +288,19 @@ async function runStep(
   return at(file, "todo", expect.todo, async () => {
     throw new Error("this expectation holds now, so remove todo");
   });
+}
+
+/** `list`'s items in a fixed order, so lists with the same items compare equal. */
+function unordered(list: unknown): Array<unknown> {
+  if (!Array.isArray(list)) {
+    throw new TypeError(
+      `arrayEqualsUnordered compares lists, not ${inspect(list)}`,
+    );
+  }
+  return list
+    .map((item) => ({ item, key: stringify(item) }))
+    .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
+    .map(({ item }) => item);
 }
 
 /** What a `todo` step gives later steps when it has no output. */

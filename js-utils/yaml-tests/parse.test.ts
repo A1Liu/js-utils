@@ -29,12 +29,11 @@ tests:
     });
   });
 
-  it("ignores keys it doesn't know at the top level and on tests", () => {
+  it("ignores keys it doesn't know at the top level, where anchors can go", () => {
     const { tests } = parse(`
 call: ./m.ts
 tests:
   - name: t
-    verify: []
     steps: [{ call: ./m.ts }]
 `);
 
@@ -247,7 +246,7 @@ tests:
     [
       "a misspelled expectation",
       "tests: [{ name: a, steps: [{ call: ./m.ts, expect: { equals: 1 } }] }]",
-      /expect takes equal, match, throws and passes/,
+      /expect takes equal, match, arrayEqualsUnordered, throws and passes/,
     ],
     [
       "two modes",
@@ -295,9 +294,24 @@ tests:
       /x\.test\.yaml:1:52: a step doesn't take expcet/,
     ],
     [
+      "a misspelled key on a test",
+      "tests: [{ name: a, override: {}, steps: [{ call: ./m.ts }] }]",
+      /x\.test\.yaml:1:30: a test doesn't take override/,
+    ],
+    [
+      "a concurrent file's test with env",
+      "concurrent: true\ntests: [{ name: a, env: { A: a }, steps: [{ call: ./m.ts }] }]",
+      /x\.test\.yaml:2:9: a concurrent file's tests can't set env/,
+    ],
+    [
+      "a concurrent file with env",
+      "concurrent: true\nenv: { A: a }\ntests: [{ name: a, steps: [{ call: ./m.ts }] }]",
+      /x\.test\.yaml:2:6: a concurrent file's tests can't set env/,
+    ],
+    [
       "todo without an expectation",
       "tests: [{ name: a, steps: [{ call: ./m.ts, expect: { todo: true } }] }]",
-      /expect takes equal, match, throws and passes/,
+      /expect takes equal, match, arrayEqualsUnordered, throws and passes/,
     ],
     [
       "todo in throws",
@@ -307,7 +321,7 @@ tests:
     [
       "passes with a value check",
       "tests: [{ name: a, steps: [{ call: ./m.ts, expect: { passes: true, equal: 1 } }] }]",
-      /passes can't go with equal or match/,
+      /passes can't go with equal, match or arrayEqualsUnordered/,
     ],
     [
       "passes with throws",

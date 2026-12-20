@@ -18,7 +18,13 @@ const modules = {
     skipping: { run: ({ skip }) => skip("no database") } satisfies Step,
     capture,
     checked: {
-      params: z.object({ a: z.number(), n: z.number().default(1) }).strict(),
+      params: z
+        .object({
+          a: z.number(),
+          n: z.number().default(1),
+          o: z.object({ x: z.number() }).strict().optional(),
+        })
+        .strict(),
       run: (_, params) => params,
     } satisfies Step<{ a: number; n: number }>,
     notAStep: { name: "x" },
@@ -288,6 +294,12 @@ tests:
       "6:22",
     ],
     ["a missing param", "{}", "./m.ts#checked: a: Required", "5:9"],
+    [
+      "an unknown key inside a param",
+      "{ a: 1, o: { x: 1, y: 2 } }",
+      "./m.ts#checked doesn't take o.y",
+      "6:28",
+    ],
   ])("fails on %s, where it's written", async (_, params, message, at) => {
     const source = `
 tests:

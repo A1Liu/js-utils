@@ -159,3 +159,7 @@ tests:
                 body: { add_chapter_ids: [42] },
               }
         expect: { todo: true, passes: true }
+      - call: *rows
+        params:
+          rows: [{ user_id: 1, remote_id: 1001, status: ok }]
+        expect: { todo: true, passes: true }

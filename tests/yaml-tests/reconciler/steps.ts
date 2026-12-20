@@ -22,7 +22,8 @@ export const store: Step<{
     try {
       await seed.run(context, { db, tables });
     } catch (error) {
-      await db?.[Symbol.asyncDispose]();
+      // The seed's error says what went wrong; a failed cleanup after it doesn't.
+      await db?.[Symbol.asyncDispose]().catch(() => {});
       throw error;
     }
     return db;
@@ -66,6 +67,16 @@ export const calls: Step<{
 };
 
 function sorted<T>(items: Array<T>): Array<T> {
-  const key = (item: T) => JSON.stringify(item);
+  const key = (item: T) => JSON.stringify(item, sortedKeys);
   return [...items].sort((a, b) => (key(a) < key(b) ? -1 : 1));
+}
+
+/** A `JSON.stringify` replacer that writes each object's keys in order. */
+function sortedKeys(_: string, value: unknown): unknown {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return value;
+  }
+  return Object.fromEntries(
+    Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1)),
+  );
 }

@@ -18,6 +18,9 @@ const load = (source: string) => {
     fixtures: parsed.fixtures,
     factory: async (expr) => expr,
     outputs: new Map(),
+    lazy: async (id) => {
+      throw new Error(`no lazy step ${id}`);
+    },
   };
   const value = (expr: Expr, inFixture = false) =>
     evaluate(expr, env, inFixture);

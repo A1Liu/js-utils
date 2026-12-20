@@ -62,14 +62,18 @@ export type Expr =
   | ExprFactory
   | ExprFrom;
 
-/** Where an expression is: in `fixtures`, `defaults`, or a step after the steps with these ids. */
-export type Scope = "fixtures" | "defaults" | ReadonlySet<string>;
+/** Where an expression is: in `fixtures`, `defaults` or `lazy`, or in a step after the steps with these ids. */
+export type Scope = "fixtures" | "defaults" | "lazy" | ReadonlySet<string>;
 
 /** What parsing shares: the document's reader and where module refs go. */
 export interface ParseContext {
   reader: TreeReader;
   /** Parses `path#export` and records the module for the plugin to import. */
   ref(text: string): ModuleRef;
+  /** The lazy steps `!from` can refer to here. */
+  lazy: ReadonlySet<string>;
+  /** Where `!from` records the lazy steps it refers to. */
+  used: Set<string>;
 }
 
 /** The `fixtures` map's entries, the only place factories go. */
@@ -157,12 +161,23 @@ function parseFrom(
   if (!isScalar(node) || typeof node.value !== "string" || !node.value) {
     return reader.fail(location, `${FROM} takes a step id`);
   }
-  if (typeof scope === "string") {
-    return reader.fail(location, `${FROM} only works in a test's steps`);
+  if (scope === "fixtures") {
+    return reader.fail(location, `${FROM} doesn't work in fixtures`);
   }
   const [id, ...path] = node.value.split(".");
-  if (!scope.has(id)) {
-    return reader.fail(location, `no earlier step has id ${id}`);
+  if (typeof scope !== "string" && scope.has(id)) {
+    return { kind: "from", id, path, location };
   }
-  return { kind: "from", id, path, location };
+  if (ctx.lazy.has(id)) {
+    ctx.used.add(id);
+    return { kind: "from", id, path, location };
+  }
+  return reader.fail(
+    location,
+    scope === "lazy"
+      ? `no lazy step above has id ${id}`
+      : scope === "defaults"
+        ? `no lazy step has id ${id}`
+        : `no earlier step or lazy step has id ${id}`,
+  );
 }

@@ -4,3 +4,6 @@ import type { TestContext } from "vitest";
 export interface Step<Params = Record<string, unknown>> {
   run(context: TestContext, params: Params): unknown;
 }
+
+/** The vitest fixture holding each test's scope. */
+export const SCOPE = "yamlScope$";

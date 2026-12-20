@@ -11,9 +11,7 @@ tests:
   - name: skips a query by default
     steps:
       - params: { db: null, sql: SELECT 1 }
-      - &unreachable {
-          call: "@a1liu/js-utils/yaml-tests/util#unreachable",
-        }
+      - &unreachable { call: "@a1liu/js-utils/yaml-tests#unreachable" }
 
   - name: skips a rows check by default
     steps:

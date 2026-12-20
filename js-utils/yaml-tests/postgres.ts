@@ -21,6 +21,7 @@ import type { Step } from "./types.js";
 /** A client whose `search_path` starts with a schema of its own. */
 export class PostgresConnection implements AsyncDisposable {
   readonly client: pg.Client;
+  private connected = false;
 
   constructor(
     connectionString: string,
@@ -29,22 +30,36 @@ export class PostgresConnection implements AsyncDisposable {
     this.client = new pg.Client({ connectionString });
   }
 
+  /** Connects, or ends the client and throws why it couldn't. */
   async connect() {
     try {
       await this.client.connect();
+      this.connected = true;
     } catch (error) {
-      await this[Symbol.asyncDispose]();
+      await this.client.end().catch(() => {});
       throw error;
     }
   }
 
+  /** Runs `dispose` and ends the client, once, and only if it connected. */
   async [Symbol.asyncDispose](): Promise<void> {
+    if (!this.connected) return;
+    this.connected = false;
     try {
       await this.dispose?.(this);
     } finally {
       await this.client.end();
     }
   }
+}
+
+/** Cleans up after `error` and throws it: an error from the cleanup would only hide it. */
+async function failAfter(
+  error: unknown,
+  cleanup: () => Promise<void>,
+): Promise<never> {
+  await cleanup().catch(() => {});
+  throw error;
 }
 
 export interface ConnectOptions {
@@ -67,18 +82,17 @@ export async function connect(
       case "schema": {
         const schema = pg.escapeIdentifier(id);
         const conn = new PostgresConnection(url, async (conn) => {
-          await conn.client.query(`DROP SCHEMA ${schema} CASCADE`);
+          await conn.client.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);
         });
 
+        await conn.connect();
         try {
-          await conn.connect();
           await conn.client.query(`
           CREATE SCHEMA ${schema};
           SET search_path TO ${schema}, public;
           `);
         } catch (error) {
-          await conn[Symbol.asyncDispose]();
-          throw error;
+          return failAfter(error, () => conn[Symbol.asyncDispose]());
         }
 
         return conn;
@@ -95,14 +109,21 @@ export async function connect(
         const urlObject = new URL(url);
         urlObject.pathname = `/${id}`;
 
-        const dbConn = new PostgresConnection(urlObject.href, async (conn) => {
-          await conn.client.end();
+        const drop = async () => {
           await using baseConn = new PostgresConnection(url, undefined);
           await baseConn.connect();
           await baseConn.client.query(`DROP DATABASE ${database}`);
+        };
+        const dbConn = new PostgresConnection(urlObject.href, async (conn) => {
+          await conn.client.end();
+          await drop();
         });
 
-        await dbConn.connect();
+        try {
+          await dbConn.connect();
+        } catch (error) {
+          return failAfter(error, drop);
+        }
 
         return dbConn;
       }
@@ -118,8 +139,7 @@ export async function connect(
   try {
     if (options.setup) await conn.client.query(options.setup);
   } catch (error) {
-    await conn[Symbol.asyncDispose]();
-    throw error;
+    return failAfter(error, () => conn[Symbol.asyncDispose]());
   }
   return conn;
 }

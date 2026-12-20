@@ -30,3 +30,23 @@ tests:
     steps:
       - params: { db: null, sql: SELECT 1, whenUnavailable: fail }
         expect: { throws: DATABASE_URL is not set }
+
+  - name: reports why it can't connect, in a schema
+    env: { DATABASE_URL: "postgres://u:p@127.0.0.1:1/db" }
+    steps:
+      - call: "@a1liu/js-utils/yaml-tests/postgres#connect"
+        args: [{ isolation: schema }]
+        expect: { throws: ECONNREFUSED }
+
+  - name: reports why it can't connect, in a database
+    env: { DATABASE_URL: "postgres://u:p@127.0.0.1:1/db" }
+    steps:
+      - call: "@a1liu/js-utils/yaml-tests/postgres#connect"
+        args: [{ isolation: database }]
+        expect: { throws: ECONNREFUSED }
+
+  - name: reports why it can't connect
+    env: { DATABASE_URL: "postgres://u:p@127.0.0.1:1/db" }
+    steps:
+      - call: "@a1liu/js-utils/yaml-tests/postgres#connect"
+        expect: { throws: ECONNREFUSED }

@@ -2,7 +2,7 @@
 // with paths relative to the suite. Each returns plain data with no undefined
 // fields, so `equal` can check it whole.
 
-import { readdirSync, readFileSync } from "node:fs";
+import { readdir, readFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { expect, type TestContext } from "vitest";
 import { z } from "zod";
@@ -18,9 +18,10 @@ const Folder = z.object({ folder: z.string() }).strict();
 
 /** What the parser made of `file`, as `plain` data. */
 export const parse: Step<z.input<typeof File>> = {
-  run: (context, params) => {
+  async run(context, params) {
     const { file } = File.parse(params);
-    return plain(parseYamlTests(readFileSync(at(context, file), "utf8"), file));
+    const source = await readFile(at(context, file), "utf8");
+    return plain(parseYamlTests(source, file));
   },
 };
 
@@ -29,18 +30,23 @@ export const parse: Step<z.input<typeof File>> = {
  * minus the file name it starts with.
  */
 export const rejections: Step<z.input<typeof Folder>> = {
-  run: (context, params) => {
+  async run(context, params) {
     const folder = at(context, Folder.parse(params).folder);
-    const names = readdirSync(folder).filter((name) => name.endsWith(".yaml"));
-    return Object.fromEntries(
-      names.sort().map((name) => [name, rejection(folder, name)]),
+    const names = (await readdir(folder)).filter((name) =>
+      name.endsWith(".yaml"),
     );
+    const entries = [];
+    for (const name of names.sort()) {
+      const source = await readFile(resolve(folder, name), "utf8");
+      entries.push([name, rejection(source, name)]);
+    }
+    return Object.fromEntries(entries);
   },
 };
 
-function rejection(folder: string, name: string): string {
+function rejection(source: string, name: string): string {
   try {
-    parseYamlTests(readFileSync(resolve(folder, name), "utf8"), name);
+    parseYamlTests(source, name);
     return "parsed";
   } catch (error) {
     if (!(error instanceof YamlTestsError)) return String(error);
@@ -82,7 +88,7 @@ export const run: Step<z.input<typeof File>> = {
   async run(context, params) {
     const { file } = File.parse(params);
     const path = at(context, file);
-    const parsed = parseYamlTests(readFileSync(path, "utf8"), file);
+    const parsed = parseYamlTests(await readFile(path, "utf8"), file);
     const modules: Record<string, Record<string, unknown>> = {};
     for (const module of parsed.modules) {
       const specifier = module.startsWith(".")

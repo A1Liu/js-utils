@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { LineCounter, parseDocument, type Node } from "yaml";
+import { z } from "zod";
 import {
   callTag,
   fromTag,
+  LOCATION,
   TreeReader,
   YamlTestsError,
   type ListNode,
@@ -91,63 +93,225 @@ describe("TreeReader", () => {
     expect(() => reader.decompose(at(root, "a"))).toThrow(message);
   });
 
-  it("reads a map into the fields its shape names", () => {
+  it("reads a map into the fields its schema names", () => {
     const { reader, root } = read("a: { name: x, flag: true, rest: [1] }\n");
 
-    const shaped: {
-      name: string;
-      flag: boolean | undefined;
-      missing: string | undefined;
-      rest: Node;
-    } = reader.expectShape(at(root, "a"), "a", {
-      name: "string",
-      flag: "boolean?",
-      missing: "string?",
-      rest: "unknown",
-    });
+    const shaped = reader.expectShape(
+      at(root, "a"),
+      "a",
+      z.object({
+        name: z.string(),
+        flag: z.boolean().optional(),
+        missing: z.string().optional(),
+        rest: z.unknown(),
+      }),
+    );
 
-    expect(shaped).toMatchObject({ name: "x", flag: true });
-    expect(shaped.missing).toBeUndefined();
+    expect(shaped).toEqual({ name: "x", flag: true, rest: expect.anything() });
+    expect(shaped[LOCATION]).toEqual({ line: 1, column: 4 });
     expect(reader.expectList(shaped.rest, "rest").items).toHaveLength(1);
   });
 
-  it("ignores keys its shape doesn't name unless strict", () => {
+  it("ignores keys its schema doesn't name unless strict", () => {
     const { reader, root } = read("a: { name: x, extra: 1 }\n");
-    const shape = { name: "string" } as const;
+    const shape = z.object({ name: z.string() });
 
     expect(reader.expectShape(at(root, "a"), "a", shape)).toEqual({
       name: "x",
     });
     expect(() =>
-      reader.expectShape(at(root, "a"), "a", shape, { strict: true }),
+      reader.expectShape(at(root, "a"), "a", shape.strict()),
     ).toThrow(/x\.yaml:1:22: a doesn't take extra/);
+  });
+
+  it("reads nested objects, lists and records in one schema", () => {
+    const { reader, root } = read(`
+a:
+  tests: { call: ./m.ts }
+  calls:
+    ./m.ts#f: { args: [1] }
+    ./m.ts#g: {}
+  modes: [run, skip]
+`);
+
+    const shaped = reader.expectShape(
+      at(root, "a"),
+      "defaults",
+      z
+        .object({
+          tests: z.object({ call: z.string() }).strict().optional(),
+          calls: z.record(z.object({ args: z.unknown().optional() }).strict()),
+          modes: z.array(z.enum(["run", "skip"])).nonempty(),
+        })
+        .strict(),
+    );
+
+    expect(shaped.tests).toEqual({ call: "./m.ts" });
+    expect([...shaped.calls.keys()]).toEqual(["./m.ts#f", "./m.ts#g"]);
+    const f = shaped.calls.get("./m.ts#f")!;
+    expect(f[LOCATION]).toEqual({ line: 5, column: 15 });
+    expect(reader.expectList(f.args!, "args").items).toHaveLength(1);
+    expect(shaped.calls.get("./m.ts#g")).toEqual({});
+    expect(shaped.modes).toEqual(["run", "skip"]);
+  });
+
+  it("follows aliases and merge keys at every depth", () => {
+    const { reader, root } = read(`
+base: &base { name: x, flag: true }
+names: &names [a, b]
+a:
+  inner:
+    <<: *base
+    flag: false
+  list: *names
+  byKey: { k: *base }
+`);
+    const inner = z.object({ name: z.string(), flag: z.boolean() });
+
+    const shaped = reader.expectShape(
+      at(root, "a"),
+      "a",
+      z.object({
+        inner,
+        list: z.array(z.string()),
+        byKey: z.record(inner),
+      }),
+    );
+
+    expect(shaped.inner).toEqual({ name: "x", flag: false });
+    expect(shaped.list).toEqual(["a", "b"]);
+    expect(shaped.byKey.get("k")).toEqual({ name: "x", flag: true });
+    expect(shaped.byKey.get("k")![LOCATION]).toEqual({ line: 9, column: 15 });
   });
 
   it.each([
     [
       "a missing field",
       "a: { }",
-      { name: "string" },
+      z.object({ name: z.string() }),
       /x\.yaml:1:4: a needs name/,
     ],
     [
       "a wrong type",
       "a: { flag: yes }",
-      { flag: "boolean" },
+      z.object({ flag: z.boolean() }),
       /x\.yaml:1:12: flag must be true or false/,
     ],
     [
       "null where it isn't allowed",
       "a: { name: ~ }",
-      { name: "string" },
+      z.object({ name: z.string() }),
       /name must be a string/,
     ],
-    ["a scalar", "a: 1", { name: "string" }, /expected a map or a list/],
-  ] as const)("expectShape fails on %s", (_, source, shape, message) => {
+    [
+      "an empty string",
+      "a: { name: '' }",
+      z.object({ name: z.string() }),
+      /x\.yaml:1:12: name must be a string/,
+    ],
+    [
+      "a scalar",
+      "a: 1",
+      z.object({ name: z.string() }),
+      /expected a map or a list/,
+    ],
+    [
+      "a missing field at depth",
+      "a: { b: { c: {} } }",
+      z.object({ b: z.object({ c: z.object({ d: z.string() }) }) }),
+      /x\.yaml:1:14: b\.c needs d/,
+    ],
+    [
+      "an unknown key at depth",
+      "a: { b: { c: 1, e: 2 } }",
+      z.object({ b: z.object({ c: z.unknown() }).strict() }),
+      /x\.yaml:1:20: b doesn't take e/,
+    ],
+    [
+      "a list item",
+      "a: { b: [x, true] }",
+      z.object({ b: z.array(z.string()) }),
+      /x\.yaml:1:13: b\[1\] must be a string/,
+    ],
+    [
+      "a record entry",
+      "a: { b: { k: { c: 1 } } }",
+      z.object({ b: z.record(z.object({ c: z.boolean() })) }),
+      /x\.yaml:1:19: b\[k\]\.c must be true or false/,
+    ],
+    [
+      "an empty list",
+      "a: { b: [] }",
+      z.object({ b: z.array(z.unknown()).nonempty() }),
+      /x\.yaml:1:9: b must not be empty/,
+    ],
+    [
+      "a short list",
+      "a: { b: [1] }",
+      z.object({ b: z.array(z.unknown()).min(2) }),
+      /b needs at least 2 items/,
+    ],
+    [
+      "a list where it wants a map",
+      "a: { b: [1] }",
+      z.object({ b: z.object({}) }),
+      /x\.yaml:1:9: b must be a map/,
+    ],
+    [
+      "a value outside an enum",
+      "a: { b: walk }",
+      z.object({ b: z.enum(["run", "skip"]) }),
+      /x\.yaml:1:9: b must be one of run, skip/,
+    ],
+    [
+      "a different literal",
+      "a: { b: false }",
+      z.object({ b: z.literal(true) }),
+      /x\.yaml:1:9: b must be true/,
+    ],
+    [
+      "a string not matching its regex",
+      "a: { b: 'x y' }",
+      z.object({ b: z.string().regex(/^\w+$/, "b is one word") }),
+      /x\.yaml:1:9: b is one word/,
+    ],
+    [
+      "a record key not matching its regex",
+      "a: { 'x y': 1 }",
+      z.record(z.string().regex(/^\w+$/), z.unknown()),
+      /x\.yaml:1:13: a key of a must match/,
+    ],
+    [
+      "an error inside an alias, at the alias",
+      "base: &base { c: 1 }\na: { b: *base }",
+      z.object({ b: z.object({ c: z.string() }) }),
+      /x\.yaml:1:18: b\.c must be a string/,
+    ],
+  ] as const)("expectShape fails on %s", (_, source, schema, message) => {
     const { reader, root } = read(source);
 
-    expect(() => reader.expectShape(at(root, "a"), "a", shape)).toThrow(
+    expect(() => reader.expectShape(at(root, "a"), "a", schema)).toThrow(
+      YamlTestsError,
+    );
+    expect(() => reader.expectShape(at(root, "a"), "a", schema)).toThrow(
       message,
+    );
+  });
+
+  it.each([
+    ["a number", z.object({ b: z.number().optional() }), /ZodNumber/],
+    ["a passthrough object", z.object({}).passthrough(), /passthrough/],
+    ["a string check", z.object({ b: z.string().min(2) }), /string min/],
+    ["an array max", z.array(z.unknown()).max(2), /other than min/],
+    ["a union", z.union([z.string(), z.boolean()]), /ZodUnion/],
+  ])("expectShape throws on a schema with %s", (_, schema, message) => {
+    const { reader, root } = read("a: {}\n");
+
+    expect(() => reader.expectShape(at(root, "a"), "a", schema)).toThrow(
+      message,
+    );
+    expect(() => reader.expectShape(at(root, "a"), "a", schema)).not.toThrow(
+      YamlTestsError,
     );
   });
 });

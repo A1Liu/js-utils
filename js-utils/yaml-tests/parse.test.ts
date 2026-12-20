@@ -244,7 +244,7 @@ tests:
     [
       "a call in a call's defaults",
       `defaults: { calls: { ./m.ts: { call: ./m.ts#g } } }\ntests: [{ name: a, steps: [${step}] }]`,
-      /the defaults for \.\/m\.ts doesn't take call/,
+      /x\.test\.yaml:1:38: defaults\.calls\[\.\/m\.ts\] doesn't take call/,
     ],
     [
       "two defaults for one call",

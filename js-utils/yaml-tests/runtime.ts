@@ -8,8 +8,9 @@ import {
   type ExpectedThrow,
   type Location,
   type ModuleRef,
+  refKey,
+  type ParsedDefaults,
   type ParsedFile,
-  type ParsedInput,
   type ParsedStep,
   type ParsedTest,
 } from "./parse.js";
@@ -90,19 +91,23 @@ export async function runTest(
 }
 
 /**
- * The step's call, with its params merged into the file's defaults: a
- * function gets `args` spread, and a `Step` gets the context and every param.
+ * The step's call, with its params merged into the file's defaults, then its
+ * call's: a function gets `args` spread, and a `Step` gets the context and
+ * every param.
  */
 async function prepare(
   step: ParsedStep,
-  defaults: ParsedInput,
+  defaults: ParsedDefaults,
   env: Env,
   modules: Modules,
   test: TestContext,
 ): Promise<() => unknown> {
   const { file } = env;
+  const ref = step.call ?? defaults.call;
+  const callDefaults = ref && defaults.calls.get(refKey(ref));
   const sources: Array<{ expr: Expr; params: Record<string, unknown> }> = [];
-  for (const { params: expr } of [defaults, step]) {
+  for (const input of [defaults, callDefaults, step]) {
+    const expr = input?.params;
     if (!expr) continue;
     const params = await evaluate(expr, env);
     if (!isPlainObject(params)) {
@@ -124,7 +129,6 @@ async function prepare(
     );
   };
 
-  const ref = step.call ?? defaults.call;
   const target = ref && modules[ref.module]?.[ref.export];
   const name = ref && `${ref.module}#${ref.export}`;
   if (typeof target === "function") {

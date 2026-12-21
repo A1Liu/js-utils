@@ -5,8 +5,7 @@ defaults:
     ./runner.ts#capture: { params: { b: 2, c: 2 } }
 tests:
   - name: &merges merges a call's defaults after the file's, before the step's
-    steps:
-      - call: ./runner.ts#capture
-        params: { c: 3 }
-        expect:
-          equal: { test: *merges, params: { a: 1, b: 2, c: 3 } }
+    call: ./runner.ts#capture
+    params: { c: 3 }
+    expect:
+      equal: { test: *merges, params: { a: 1, b: 2, c: 3 } }

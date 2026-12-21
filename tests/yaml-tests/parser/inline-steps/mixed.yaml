@@ -1,0 +1,6 @@
+tests:
+  - name: a
+    steps: [{ call: ./m.ts }]
+    expect: { passes: true }
+expect:
+  throws: "mixed.yaml:2:5: a test with steps doesn't take expect; put it in a step"

@@ -1,0 +1,5 @@
+tests:
+  - name: skips the test from any step, after cleanups
+    steps:
+      - call: ../harness.ts#run
+        params: { folder: skips }

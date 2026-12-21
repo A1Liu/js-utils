@@ -13,6 +13,8 @@
 //     - { at: tests.0.env, equal: { A: a } }
 //
 // Results leave out undefined fields and write locations as `line:column`.
+// `parse` with `locations: false` writes each location as `true`, so tests
+// written at different places can compare equal.
 
 import { readdir, readFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
@@ -27,6 +29,7 @@ import {
 import type { Step } from "@a1liu/js-utils/yaml-tests";
 
 const Folder = z.object({ folder: z.string() }).strict();
+const ParseParams = Folder.extend({ locations: z.boolean().optional() });
 
 const Throws = z.union([
   z.literal(true),
@@ -57,18 +60,20 @@ const Expect = z.union([Check, z.array(Check)]);
 type Outcome = { ok: true; value: unknown } | { ok: false; error: unknown };
 
 /** Parses each file. The parser only throws `YamlTestsError`s. */
-export const parse: Step<z.input<typeof Folder>> = {
-  run: (context, params) =>
-    checkEach(context, params, async (source, name) => {
+export const parse: Step<z.input<typeof ParseParams>> = {
+  run: (context, params) => {
+    const { locations = true, ...folder } = ParseParams.parse(params);
+    return checkEach(context, folder, async (source, name) => {
       try {
-        return plain(parseYamlTests(source, name));
+        return plain(parseYamlTests(source, name), locations);
       } catch (error) {
         context.expect
           .soft(error, `${name} threw something else`)
           .toBeInstanceOf(YamlTestsError);
         throw error;
       }
-    }),
+    });
+  },
 };
 
 const log: Array<unknown> = [];
@@ -253,18 +258,20 @@ function errorData(file: string, error: unknown): ErrorData {
 }
 
 /** Maps as objects and locations as `line:column`, without undefined fields. */
-function plain(value: unknown): unknown {
+function plain(value: unknown, locations = true): unknown {
   if (value instanceof Map) value = Object.fromEntries(value);
-  if (Array.isArray(value)) return value.map(plain);
+  if (Array.isArray(value)) return value.map((item) => plain(item, locations));
   if (typeof value !== "object" || value === null) return value;
   if (Object.getPrototypeOf(value) !== Object.prototype) return value;
   const { line, column, ...rest } = value as Record<string, unknown>;
   if (typeof line === "number" && typeof column === "number") {
-    if (Object.keys(rest).length === 0) return `${line}:${column}`;
+    if (Object.keys(rest).length === 0) {
+      return locations ? `${line}:${column}` : true;
+    }
   }
   return Object.fromEntries(
     Object.entries(value).flatMap(([key, field]) =>
-      field === undefined ? [] : [[key, plain(field)]],
+      field === undefined ? [] : [[key, plain(field, locations)]],
     ),
   );
 }

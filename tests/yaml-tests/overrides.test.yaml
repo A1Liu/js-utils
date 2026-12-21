@@ -6,24 +6,21 @@ tests:
   - name: overrides a fixture, for the fixtures that use it too
     overrides:
       user: { name: b }
-    steps:
-      - call: ./math.ts#identity
-        args: [!from team]
-        expect: { equal: { lead: { name: b } } }
+    call: ./math.ts#identity
+    args: [!from team]
+    expect: { equal: { lead: { name: b } } }
 
   - name: keeps the file's fixture in other tests
-    steps:
-      - call: ./math.ts#identity
-        args: [!from team]
-        expect: { equal: { lead: { name: a } } }
+    call: ./math.ts#identity
+    args: [!from team]
+    expect: { equal: { lead: { name: a } } }
 
   - name: uses the fixtures above the one it overrides
     overrides:
       team: { lead: !from user, size: 2 }
-    steps:
-      - call: ./math.ts#identity
-        args: [!from team]
-        expect: { equal: { lead: { name: a }, size: 2 } }
+    call: ./math.ts#identity
+    args: [!from team]
+    expect: { equal: { lead: { name: a }, size: 2 } }
 
   - name: calls an override's step when a step first uses it
     overrides:
@@ -38,9 +35,8 @@ tests:
         expect: { equal: [open override] }
 
   - name: disposed what the override's step returned
-    steps:
-      - call: ./fixture-calls.ts#take
-        expect: { equal: [close override] }
+    call: ./fixture-calls.ts#take
+    expect: { equal: [close override] }
 
   - name: overrides a !call with a value
     overrides:

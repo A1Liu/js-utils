@@ -3,22 +3,19 @@ defaults:
     call: ./math.ts#add
 tests:
   - name: adds two numbers
-    steps:
-      - args: [1, 2]
-        expect: { equal: 3 }
+    args: [1, 2]
+    expect: { equal: 3 }
 
   - name: expects a throw
-    steps:
-      - call: ./math.ts#divide
-        args: [1, 0]
-        expect:
-          throws: { message: division by zero, name: RangeError }
+    call: ./math.ts#divide
+    args: [1, 0]
+    expect:
+      throws: { message: division by zero, name: RangeError }
 
   - name: a step can call another export
-    steps:
-      - call: ./math.ts#divide
-        args: [6, 3]
-        expect: { equal: 2 }
+    call: ./math.ts#divide
+    args: [6, 3]
+    expect: { equal: 2 }
 
   - name: uses an earlier step's output
     steps:
@@ -40,6 +37,5 @@ tests:
         expect: { equal: RangeError }
 
   - name: keeps non-finite numbers
-    steps:
-      - args: [.inf, 1]
-        expect: { equal: .inf }
+    args: [.inf, 1]
+    expect: { equal: .inf }

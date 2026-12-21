@@ -1,0 +1,5 @@
+defaults:
+  tests: { call: ./m.ts }
+tests: [{ name: a }]
+expect:
+  throws: "only-a-name.yaml:3:9: a test needs steps, or one step's keys inline"

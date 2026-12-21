@@ -1,0 +1,44 @@
+fixtures:
+  big: 1000
+tests:
+  - name: a
+    env: { A: a }
+    overrides: { big: 2000 }
+    skip: true
+    steps:
+      - call: ./m.ts#add
+        args: [1, !from big]
+        expect: { equal: 2001 }
+  - name: a
+    env: { A: a }
+    overrides: { big: 2000 }
+    skip: true
+    call: ./m.ts#add
+    args: [1, !from big]
+    expect: { equal: 2001 }
+expect:
+  - at: tests.0
+    equal: &test
+      name: a
+      location: true
+      mode: skip
+      env: { A: a }
+      overrides: { big: { kind: value, value: 2000, location: true } }
+      steps:
+        - call: { module: ./m.ts, export: add }
+          params:
+            kind: map
+            entries:
+              args:
+                kind: array
+                items:
+                  - { kind: value, value: 1, location: true }
+                  - { kind: from, id: big, path: [], location: true }
+                location: true
+            location: true
+          uses: [big]
+          location: true
+          expect:
+            equal: { kind: value, value: 2001, location: true }
+            location: true
+  - { at: tests.1, equal: *test }

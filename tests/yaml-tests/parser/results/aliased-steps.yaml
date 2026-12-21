@@ -1,0 +1,13 @@
+tests:
+  - name: a
+    steps: &shared
+      - call: ./m.ts
+      - call: ./m.ts
+  - name: b
+    steps: *shared
+expect:
+  at: tests
+  match:
+    - location: "2:5"
+      steps: [{ location: "4:9" }, { location: "5:9" }]
+    - steps: [{}, { location: "5:9" }]

@@ -1,23 +1,27 @@
 fixtures:
-  outer: !call { call: ./fixture-calls.ts#open, args: [outer] }
-  inner: !call { call: ./fixture-calls.ts#wrap, args: [!from outer] }
+  outer: !call { call: ./mock.ts#open, args: [outer] }
+  inner: !call { call: ./mock.ts#openAsync, args: [!from outer.name] }
   opened: !call { call: ./mock.ts#open, args: [fixture] }
   env: !call { call: ./math.ts#readEnv, args: [YAML_TESTS_FIXTURE] }
 tests:
   - name: calls a fixture's step when a step first uses it
     steps:
-      - call: ./fixture-calls.ts#take
-        expect: { equal: [] }
-      - call: ./fixture-calls.ts#nameOf
-        args: [!from inner]
-        expect: { equal: inner of outer }
-      - call: ./fixture-calls.ts#take
-        expect: { equal: [open outer, open inner of outer] }
+      - call: ./mock.ts#open.stats
+        expect: { match: { calls: 0 } }
+      - call: ./mock.ts#id
+        args: [!from inner.name]
+        expect: { equal: outer }
+      - call: ./mock.ts#open.calls
+        expect: { match: [{ params: [outer] }] }
+      - call: ./mock.ts#openAsync.calls
+        expect: { match: [{ params: [outer] }] }
 
   - name: disposed what they returned after the test, last first
     steps:
-      - call: ./fixture-calls.ts#take
-        expect: { equal: [close inner of outer, close outer] }
+      - call: ./mock.ts#openAsync.calls
+        expect: { match: [{ disposalOrdinal: 1 }] }
+      - call: ./mock.ts#open.calls
+        expect: { match: [{ disposalOrdinal: 2 }] }
 
   - name: disposes one with the test's outputs, last first
     steps:
@@ -26,22 +30,23 @@ tests:
       - { call: ./mock.ts#open, args: [b] }
 
   - name: disposed it with the test's outputs, last first
-    steps:
-      - call: ./mock.ts#open.calls
-        expect:
-          match:
-            - { params: [a], disposalOrdinal: 3, disposalComplete: true }
-            - { params: [fixture], disposalOrdinal: 2, disposalComplete: true }
-            - { params: [b], disposalOrdinal: 1, disposalComplete: true }
+    call: ./mock.ts#open.calls
+    expect:
+      match:
+        - {}
+        - { params: [a], disposalOrdinal: 5, disposalComplete: true }
+        - { params: [fixture], disposalOrdinal: 4, disposalComplete: true }
+        - { params: [b], disposalOrdinal: 3, disposalComplete: true }
 
   - name: calls none a test doesn't use
     steps:
-      - call: ./fixture-calls.ts#take
-        expect: { equal: [] }
+      - call: ./mock.ts#open.stats
+        expect: { match: { calls: 4 } }
+      - call: ./mock.ts#openAsync.stats
+        expect: { match: { calls: 1 } }
 
   - name: sees the test's env
     env: { YAML_TESTS_FIXTURE: fixture }
-    steps:
-      - call: ./math.ts#identity
-        args: [!from env]
-        expect: { equal: fixture }
+    call: ./math.ts#identity
+    args: [!from env]
+    expect: { equal: fixture }

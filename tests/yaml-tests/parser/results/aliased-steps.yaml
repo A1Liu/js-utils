@@ -9,5 +9,5 @@ expect:
   at: tests
   match:
     - location: "2:5"
-      steps: [{ location: "4:9" }, { location: "5:9" }]
-    - steps: [{}, { location: "5:9" }]
+      steps: &shared [{ location: "4:9" }, { location: "5:9" }]
+    - steps: *shared

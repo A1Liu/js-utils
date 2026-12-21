@@ -1,0 +1,3 @@
+concurrent: true
+tests: [{ name: a, env: { A: a }, steps: [{ call: ./m.ts }] }]
+expect: { throws: "a-concurrent-file-s-test-with-env.yaml:2:9: a concurrent file's tests can't set env" }

@@ -1,0 +1,7 @@
+tests:
+  - name: a
+    call: ./m.ts
+    args: [1]
+    params: { a: 1 }
+expect:
+  throws: "args-and-params.yaml:2:5: a step sets both args and params"

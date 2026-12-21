@@ -1,4 +1,5 @@
 import type { Step } from "@a1liu/js-utils/yaml-tests";
+import { z } from "zod";
 import { record } from "./harness.js";
 
 export { record };
@@ -42,3 +43,15 @@ class Resource implements Disposable {
 export function open(name: string): Resource {
   return new Resource(name);
 }
+
+const Checked = z
+  .object({
+    a: z.number(),
+  })
+  .strict();
+
+/** Returns its params, once its schema has parsed them. */
+export const checked: Step<z.output<typeof Checked>> = {
+  params: Checked,
+  run: (_, params) => params,
+};

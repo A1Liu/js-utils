@@ -1,0 +1,2 @@
+tests: []
+expect: { throws: "no-tests.yaml:1:8: tests must not be empty" }

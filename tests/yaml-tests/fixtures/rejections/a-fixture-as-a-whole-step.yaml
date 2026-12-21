@@ -1,0 +1,4 @@
+fixtures:
+  check: { call: ./m.ts }
+tests: [{ name: a, steps: [!from check] }]
+expect: { throws: "a-fixture-as-a-whole-step.yaml:3:34: !from only works in args, expectations, fixtures and defaults" }

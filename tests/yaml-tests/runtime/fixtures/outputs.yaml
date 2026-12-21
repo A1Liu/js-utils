@@ -1,0 +1,29 @@
+fixtures:
+  plain: !call { call: ../../cases.ts#notDisposable }
+  opened: !call { call: ../../cases.ts#open, args: [fixture] }
+  bad: !call { call: ../../cases.ts#fail }
+tests:
+  - name: passes on one that isn't disposable
+    steps: [{ call: ../../cases.ts#id, args: [!from plain], expect: { equal: {} } }]
+  - name: disposes one with the test's outputs, last first
+    steps:
+      - { call: ../../cases.ts#open, args: [step] }
+      - { call: ../../cases.ts#id, args: [!from opened] }
+  - name: fails at the call that throws
+    steps: [{ call: ../../cases.ts#id, args: [!from bad] }]
+expect:
+  equal:
+    passes on one that isn't disposable:
+      status: passed
+    disposes one with the test's outputs, last first:
+      status: passed
+      log:
+        - dispose fixture
+        - dispose step
+    fails at the call that throws:
+      status: failed
+      error:
+        name: Error
+        message: failed
+        at:
+          - call 4:14

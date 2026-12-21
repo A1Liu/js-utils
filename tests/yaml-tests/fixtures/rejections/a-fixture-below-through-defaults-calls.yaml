@@ -1,0 +1,4 @@
+fixtures: { a: !call { call: ./m.ts }, b: 1 }
+defaults: { calls: { ./m.ts: { params: { b: !from b } } } }
+tests: [{ name: t, steps: [{ call: ./m.ts }] }]
+expect: { throws: "a-fixture-below-through-defaults-calls.yaml:1:22: fixture a uses b through defaults.calls, which isn't above it" }

@@ -1,0 +1,5 @@
+tests:
+  - name: stops at the first failing step
+    steps:
+      - call: ../harness.ts#run
+        params: { folder: steps }

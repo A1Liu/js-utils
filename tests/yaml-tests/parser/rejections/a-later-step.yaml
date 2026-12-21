@@ -1,0 +1,2 @@
+tests: [{ name: t, steps: [{ call: ./m.ts, args: [!from s] }, { id: s, call: ./m.ts }] }]
+expect: { throws: "a-later-step.yaml:1:57: no earlier step or fixture has id s" }

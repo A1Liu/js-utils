@@ -1,0 +1,39 @@
+tests:
+  - name: params for a function
+    steps: [{ call: ../../cases.ts#add, params: { a: 1 }, expect: { todo: true, equal: 1 } }]
+  - name: args that aren't a list
+    steps: [{ call: ../../cases.ts#add, args: 1, expect: { todo: true, equal: 1 } }]
+  - name: an export that can't run
+    steps: [{ call: ../../cases.ts#notAStep, expect: { todo: true, equal: 1 } }]
+  - name: no call and no default
+    steps: [{ args: [], expect: { todo: true, equal: 1 } }]
+expect:
+  equal:
+    params for a function:
+      status: failed
+      error:
+        name: TypeError
+        message: ../../cases.ts#add is a function, so it takes args, not a
+        at:
+          - params 3:54
+    args that aren't a list:
+      status: failed
+      error:
+        name: TypeError
+        message: args must be a list
+        at:
+          - args 5:47
+    an export that can't run:
+      status: failed
+      error:
+        name: TypeError
+        message: ../../cases.ts#notAStep is neither a function nor an object with a run method
+        at:
+          - step 7:13
+    no call and no default:
+      status: failed
+      error:
+        name: TypeError
+        message: this step has no call, and there's no default
+        at:
+          - step 9:13

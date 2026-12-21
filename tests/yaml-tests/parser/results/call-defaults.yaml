@@ -1,0 +1,28 @@
+defaults:
+  calls:
+    ./m.ts: { args: [1] }
+    ./m.ts#g: { params: { a: 1 } }
+tests:
+  - name: t
+    steps: [{ call: ./m.ts#default }, { call: ./m.ts#g }]
+expect:
+  at: defaults.calls
+  equal:
+    ./m.ts#default:
+      params:
+        kind: map
+        entries:
+          args:
+            kind: array
+            items: [{ kind: value, value: 1, location: "3:22" }]
+            location: "3:21"
+        location: "3:21"
+      uses: []
+      location: "3:13"
+    ./m.ts#g:
+      params:
+        kind: map
+        entries: { a: { kind: value, value: 1, location: "4:30" } }
+        location: "4:25"
+      uses: []
+      location: "4:15"

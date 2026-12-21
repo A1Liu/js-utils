@@ -1,0 +1,2 @@
+tests: [{ name: t, steps: [!call { call: ./m.ts }] }]
+expect: { throws: "a-step-that-is-a-call.yaml:1:34: !call only works in fixtures" }

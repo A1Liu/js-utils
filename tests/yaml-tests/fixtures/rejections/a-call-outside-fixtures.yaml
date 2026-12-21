@@ -1,0 +1,2 @@
+tests: [{ name: t, steps: [{ call: ./m.ts, args: [!call { call: ./f.ts }] }] }]
+expect: { throws: "a-call-outside-fixtures.yaml:1:57: !call only works in fixtures" }

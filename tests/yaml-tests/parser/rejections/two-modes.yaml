@@ -1,0 +1,2 @@
+tests: [{ name: a, skip: true, only: true, steps: [{ call: ./m.ts }] }]
+expect: { throws: "two-modes.yaml:1:9: this test sets more than one of skip, only" }

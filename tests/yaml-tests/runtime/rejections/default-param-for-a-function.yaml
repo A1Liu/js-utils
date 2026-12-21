@@ -1,0 +1,11 @@
+defaults: { tests: { params: { a: 1 } } }
+tests: [{ name: t, steps: [{ call: ../../cases.ts#add, args: [1, 2] }] }]
+expect:
+  equal:
+    t:
+      status: failed
+      error:
+        name: TypeError
+        message: ../../cases.ts#add is a function, so it takes args, not a
+        at:
+          - params 1:35

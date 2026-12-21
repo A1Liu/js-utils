@@ -1,0 +1,11 @@
+defaults: { tests: { call: ../../cases.ts#add, args: 5 } }
+tests: [{ name: t, steps: [{ expect: { equal: 0 } }] }]
+expect:
+  equal:
+    t:
+      status: failed
+      error:
+        name: TypeError
+        message: args must be a list
+        at:
+          - args 1:54

@@ -1,0 +1,2 @@
+tests: [{ name: a }]
+expect: { throws: "a-test-without-steps.yaml:1:9: a test needs steps" }

@@ -1,0 +1,5 @@
+tests:
+  - name: rejects files it can't run
+    steps:
+      - call: ../harness.ts#parse
+        params: { folder: rejections }

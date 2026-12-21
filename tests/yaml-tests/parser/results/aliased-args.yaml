@@ -1,0 +1,10 @@
+tests:
+  - name: a
+    steps: [{ call: ./m.ts, args: &args [1] }]
+  - name: b
+    steps: [{ call: ./m.ts, args: *args }]
+expect:
+  at: tests
+  match:
+    - steps: [{ params: { entries: { args: { location: "3:41" } } } }]
+    - steps: [{ params: { entries: { args: { location: "5:35" } } } }]

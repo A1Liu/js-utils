@@ -1,0 +1,2 @@
+tests: [{ name: a, steps: [{ id: s, call: ./m.ts }, { id: s, call: ./m.ts }] }]
+expect: { throws: "two-steps-with-one-id.yaml:1:53: two steps have id s" }

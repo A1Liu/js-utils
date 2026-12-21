@@ -1,0 +1,22 @@
+tests:
+  - name: t
+    steps:
+      - call: ./m.ts
+        expect: { todo: true, equal: 1 }
+      - call: ./m.ts
+        expect: { todo: true, passes: true }
+      - call: ./m.ts
+        expect: { todo: false, equal: 1 }
+      - call: ./m.ts
+        expect: { todo: true, throws: true }
+expect:
+  - at: tests.0.steps
+    match:
+      - expect: { todo: "5:25" }
+      - expect: { passes: true, todo: "7:25" }
+      - {}
+      - expect: { throws: true, todo: "11:25" }
+  - at: tests.0.steps.2.expect
+    equal:
+      equal: { kind: value, value: 1, location: "9:39" }
+      location: "9:17"

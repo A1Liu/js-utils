@@ -1,0 +1,17 @@
+tests:
+  - name: t
+    steps:
+      - call: ./m.ts
+        expect: { equal: null, match: { a: 1 } }
+      - call: ./m.ts
+        expect: { throws: { name: RangeError } }
+expect:
+  - at: tests.0.steps.0.expect
+    equal:
+      equal: { kind: value, value: null, location: "5:26" }
+      match:
+        kind: map
+        entries: { a: { kind: value, value: 1, location: "5:44" } }
+        location: "5:39"
+      location: "5:17"
+  - { at: tests.0.steps.1.expect, match: { throws: { name: RangeError } } }

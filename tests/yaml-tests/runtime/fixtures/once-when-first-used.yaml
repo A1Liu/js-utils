@@ -1,0 +1,21 @@
+fixtures:
+  logged: !call { call: ../../cases.ts#record, args: [fixture] }
+tests:
+  - name: t
+    steps:
+      - { call: ../../cases.ts#record, args: [first] }
+      - { call: ../../cases.ts#id, args: [!from logged] }
+      - { call: ../../cases.ts#id, args: [!from logged] }
+  - name: none that no step uses
+    steps: [{ call: ../../cases.ts#record, args: [first] }]
+expect:
+  equal:
+    t:
+      status: passed
+      log:
+        - first
+        - fixture
+    none that no step uses:
+      status: passed
+      log:
+        - first

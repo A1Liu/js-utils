@@ -1,0 +1,5 @@
+tests:
+  - name: checks a step's params against its schema
+    steps:
+      - call: ../harness.ts#run
+        params: { folder: step-params }

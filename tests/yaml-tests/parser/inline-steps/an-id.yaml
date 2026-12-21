@@ -1,0 +1,6 @@
+tests:
+  - name: a
+    id: sum
+    call: ./m.ts
+expect:
+  throws: "an-id.yaml:3:9: a one-step test doesn't take id; no later step can use it"

@@ -1,0 +1,15 @@
+defaults: { tests: { call: ../../cases.ts#add, args: [1, 2] } }
+tests:
+  - name: t
+    steps:
+      - { id: s, call: ../../cases.ts#id, args: [{ list: [1] }] }
+      - { args: !from s.lst }
+expect:
+  equal:
+    t:
+      status: failed
+      error:
+        name: TypeError
+        message: args must be a list
+        at:
+          - args 6:23

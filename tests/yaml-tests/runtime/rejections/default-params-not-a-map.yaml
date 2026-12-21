@@ -1,0 +1,11 @@
+defaults: { tests: { call: ../../cases.ts#capture, params: [1, 2] } }
+tests: [{ name: t, steps: [{ expect: { equal: {} } }] }]
+expect:
+  equal:
+    t:
+      status: failed
+      error:
+        name: TypeError
+        message: params must be a map
+        at:
+          - params 1:60

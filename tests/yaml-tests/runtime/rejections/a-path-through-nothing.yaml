@@ -1,0 +1,14 @@
+tests:
+  - name: t
+    steps:
+      - { id: s, call: ../../cases.ts#nothing }
+      - { call: ../../cases.ts#id, args: [!from s.a] }
+expect:
+  equal:
+    t:
+      status: failed
+      error:
+        name: TypeError
+        message: s is null, so it has no a
+        at:
+          - from 5:49

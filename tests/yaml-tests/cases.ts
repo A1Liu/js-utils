@@ -26,6 +26,12 @@ export function notDisposable(): object {
 
 export const notAStep = { name: "x" };
 
+export const throwing = {
+  get property(): never {
+    throw new Error("getter failed");
+  },
+};
+
 export const skipping: Step = { run: ({ skip }) => skip("no database") };
 
 export const capture: Step = { run: (_, params) => params };

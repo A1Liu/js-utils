@@ -1,0 +1,16 @@
+tests:
+  - name: leaves a frozen output untracked
+    call: ./mock.ts#openFrozen
+    args: [frozen]
+    expect: { match: { name: frozen } }
+
+  - name: disposes an output whose async disposer calls its sync one
+    call: ./mock.ts#openAsync
+    args: [async]
+
+  - name: recorded that as one disposal
+    steps:
+      - call: ./mock.ts#openAsync.stats
+        expect: { match: { disposalCalls: 1 } }
+      - call: ./mock.ts#openAsync.calls
+        expect: { match: [{ disposalOrdinal: 1, disposalComplete: true }] }

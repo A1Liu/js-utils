@@ -68,7 +68,7 @@ export interface ParsedTest {
 
 /**
  * What a test step's call and params default to, then per call, by
- * `module#export`, defaults merged after those, `!call`s included.
+ * `module#export.property...`, defaults merged after those, `!call`s included.
  */
 export interface ParsedDefaults {
   tests: ParsedInput;
@@ -509,8 +509,9 @@ export function refKey({
 
 /**
  * `path#export.property...`, split at the last `#` when dotted identifiers
- * follow it, so `#subpath` imports and `#` in paths still work. The export
- * defaults to `default`.
+ * follow it, so `#subpath` imports and `#` in paths still work. A path ending
+ * in `#name.ext` needs an explicit `#default`. The export defaults to
+ * `default`.
  */
 export function parseRef(text: string): ModuleRef {
   const match = /^(.+)#([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*)$/.exec(text);

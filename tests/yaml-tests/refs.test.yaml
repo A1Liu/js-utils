@@ -22,3 +22,7 @@ tests:
       - args: ["./m.ts#f."]
         expect:
           { equal: { module: ./m.ts#f., export: default, properties: [] } }
+      - args: ["./a#b.ts"]
+        expect: { equal: { module: ./a, export: b, properties: [ts] } }
+      - args: ["./a#b.ts#default"]
+        expect: { equal: { module: ./a#b.ts, export: default, properties: [] } }

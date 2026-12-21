@@ -21,16 +21,18 @@ tests:
 
   - name: disposes one with the test's outputs, last first
     steps:
-      - { call: ./mock.ts#open, args: [step] }
+      - { call: ./mock.ts#open, args: [a] }
       - { call: ./mock.ts#id, args: [!from opened] }
+      - { call: ./mock.ts#open, args: [b] }
 
   - name: disposed it with the test's outputs, last first
     steps:
       - call: ./mock.ts#open.calls
         expect:
           match:
-            - { params: [step], disposalOrdinal: 2, disposalComplete: true }
-            - { params: [fixture], disposalOrdinal: 1, disposalComplete: true }
+            - { params: [a], disposalOrdinal: 3, disposalComplete: true }
+            - { params: [fixture], disposalOrdinal: 2, disposalComplete: true }
+            - { params: [b], disposalOrdinal: 1, disposalComplete: true }
 
   - name: calls none a test doesn't use
     steps:

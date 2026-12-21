@@ -8,6 +8,6 @@ expect:
       status: failed
       error:
         name: TypeError
-        message: ../../cases.ts#id.missing.f is neither a function nor an object with a run method
+        message: "../../cases.ts#id has no missing"
         at:
           - step 4:9

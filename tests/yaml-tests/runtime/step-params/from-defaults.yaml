@@ -1,0 +1,14 @@
+defaults:
+  calls:
+    ../../cases.ts#checked: { params: { a: x } }
+tests:
+  - name: points at the default
+    steps: [{ call: ../../cases.ts#checked }]
+expect:
+  equal:
+    points at the default:
+      status: failed
+      error:
+        name: TypeError
+        message: "../../cases.ts#checked: a: Expected number, received string"
+        at: [params 3:44]

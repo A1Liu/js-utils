@@ -1,0 +1,2 @@
+tests: [{ name: a, steps: [{ call: ./m.ts, expect: { equals: 1 } }] }]
+expect: { throws: "a-misspelled-expectation.yaml:1:52: expect takes equal, match, throws and passes" }

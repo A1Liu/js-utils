@@ -1,0 +1,3 @@
+env: { A: 1.10 }
+tests: [{ name: a, steps: [{ call: ./m.ts }] }]
+expect: { throws: "a-number-in-env.yaml:1:11: env values are strings or null; quote it" }

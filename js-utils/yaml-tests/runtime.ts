@@ -8,7 +8,6 @@ import {
   parseYamlTests,
   type ExpectedThrow,
   type Location,
-  type ModuleRef,
   refKey,
   type ParsedInput,
   type ParsedFile,

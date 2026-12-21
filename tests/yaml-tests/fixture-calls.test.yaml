@@ -1,6 +1,7 @@
 fixtures:
   outer: !call { call: ./fixture-calls.ts#open, args: [outer] }
   inner: !call { call: ./fixture-calls.ts#wrap, args: [!from outer] }
+  opened: !call { call: ./mock.ts#open, args: [fixture] }
   env: !call { call: ./math.ts#readEnv, args: [YAML_TESTS_FIXTURE] }
 tests:
   - name: calls a fixture's step when a step first uses it
@@ -17,6 +18,16 @@ tests:
     steps:
       - call: ./fixture-calls.ts#take
         expect: { equal: [close inner of outer, close outer] }
+
+  - name: disposes one with the test's outputs, last first
+    steps:
+      - { call: ./mock.ts#open, args: [step] }
+      - { call: ./mock.ts#id, args: [!from opened] }
+      - call: ./mock.ts#open.calls
+        expect:
+          equal:
+            - dispose fixture
+            - dispose step
 
   - name: calls none a test doesn't use
     steps:

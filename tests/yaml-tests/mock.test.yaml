@@ -14,3 +14,19 @@ tests:
         expect: { match: { disposalCalls: 1 } }
       - call: ./mock.ts#openAsync.calls
         expect: { match: [{ disposalOrdinal: 1, disposalComplete: true }] }
+
+  - name: disposes outputs of different steps
+    steps:
+      - { call: ./mock.ts#open, args: [a] }
+      - { call: ./mock.ts#openAsync, args: [x] }
+      - { call: ./mock.ts#open, args: [b] }
+
+  - name: numbered their disposals in one sequence
+    steps:
+      - call: ./mock.ts#open.calls
+        expect:
+          match:
+            - { params: [a], disposalOrdinal: 4 }
+            - { params: [b], disposalOrdinal: 2 }
+      - call: ./mock.ts#openAsync.calls
+        expect: { match: [{}, { params: [x], disposalOrdinal: 3 }] }

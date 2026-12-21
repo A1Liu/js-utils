@@ -8,6 +8,6 @@ expect:
       status: failed
       error:
         name: TypeError
-        message: "../../cases.ts#id has no missing"
+        message: "../../cases.ts#id.missing is undefined, so it has no f"
         at:
           - step 4:9

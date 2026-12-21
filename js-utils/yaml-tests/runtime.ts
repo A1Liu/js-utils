@@ -423,10 +423,15 @@ function resolve(
   let target: unknown = modules[module]?.[name];
   let path = `${module}#${name}`;
   for (const property of properties) {
+    if (target == null) {
+      throw new TypeError(`${path} is ${target}, so it has no ${property}`);
+    }
     holder = target;
-    target = (holder as Record<string, unknown> | null | undefined)?.[property];
-    if (target === undefined) throw new TypeError(`${path} has no ${property}`);
+    target = (holder as Record<string, unknown>)[property];
     path += `.${property}`;
+  }
+  if (properties.length > 0 && target === undefined) {
+    throw new TypeError(`${path} is undefined`);
   }
   return { target, holder };
 }

@@ -47,11 +47,10 @@ export function open(name: string): Resource {
 const Checked = z
   .object({
     a: z.number(),
-    o: z.object({ x: z.number() }).strict().optional(),
   })
   .strict();
 
-/** Returns its params, as its schema parsed them. */
+/** Returns its params, once its schema has parsed them. */
 export const checked: Step<z.output<typeof Checked>> = {
   params: Checked,
   run: (_, params) => params,

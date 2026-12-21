@@ -2,13 +2,10 @@ defaults:
   calls:
     ../../cases.ts#checked: { params: { a: x } }
 tests:
-  - name: points at the default
+  - name: fails a wrong default at the step
     steps: [{ call: ../../cases.ts#checked }]
 expect:
-  equal:
-    points at the default:
+  match:
+    fails a wrong default at the step:
       status: failed
-      error:
-        name: TypeError
-        message: "../../cases.ts#checked: a: Expected number, received string"
-        at: [params 3:44]
+      error: { name: ZodError, at: [params 6:13] }

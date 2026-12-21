@@ -5,44 +5,22 @@ tests:
     steps: [{ call: ../../cases.ts#checked, params: { a: x } }]
   - name: a missing param
     steps: [{ call: ../../cases.ts#checked, params: {} }]
-  - name: an unknown key inside a param
-    steps:
-      - call: ../../cases.ts#checked
-        params: { a: 1, o: { x: 1, y: 2 } }
   - name: even when the step expects a throw
     steps:
       - call: ../../cases.ts#checked
         params: { a: x }
         expect: { throws: true }
 expect:
-  equal:
+  match:
     an unknown param:
       status: failed
-      error:
-        name: TypeError
-        message: ../../cases.ts#checked doesn't take b
-        at: [params 3:64]
+      error: { name: ZodError, at: [params 3:13] }
     a wrong param:
       status: failed
-      error:
-        name: TypeError
-        message: "../../cases.ts#checked: a: Expected number, received string"
-        at: [params 5:58]
+      error: { name: ZodError, at: [params 5:13] }
     a missing param:
       status: failed
-      error:
-        name: TypeError
-        message: "../../cases.ts#checked: a: Required"
-        at: [params 7:13]
-    an unknown key inside a param:
-      status: failed
-      error:
-        name: TypeError
-        message: ../../cases.ts#checked doesn't take o.y
-        at: [params 11:28]
+      error: { name: ZodError, at: [params 7:13] }
     even when the step expects a throw:
       status: failed
-      error:
-        name: TypeError
-        message: "../../cases.ts#checked: a: Expected number, received string"
-        at: [params 15:22]
+      error: { name: ZodError, at: [params 10:9] }

@@ -14,7 +14,7 @@ expect:
   match:
     a value:
       status: failed
-      error: { message: "this expectation holds now, so remove todo", at: [todo 7:53] }
+      error: { message: &holds "this expectation holds now, so remove todo", at: [todo 7:53] }
       log: [before]
-    a pass: { status: failed, error: { at: [todo 10:66] }, log: [before] }
-    a throw: { status: failed, error: { at: [todo 12:67] }, log: [before] }
+    a pass: { status: failed, error: { message: *holds }, log: [before] }
+    a throw: { status: failed, error: { message: *holds }, log: [before] }

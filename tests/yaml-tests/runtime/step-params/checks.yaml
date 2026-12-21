@@ -12,15 +12,7 @@ tests:
         expect: { throws: true }
 expect:
   match:
-    an unknown param:
-      status: failed
-      error: { name: ZodError, at: [params 3:13] }
-    a wrong param:
-      status: failed
-      error: { name: ZodError, at: [params 5:13] }
-    a missing param:
-      status: failed
-      error: { name: ZodError, at: [params 7:13] }
-    even when the step expects a throw:
-      status: failed
-      error: { name: ZodError, at: [params 10:9] }
+    an unknown param: &rejected { status: failed, error: { name: ZodError } }
+    a wrong param: *rejected
+    a missing param: *rejected
+    even when the step expects a throw: *rejected

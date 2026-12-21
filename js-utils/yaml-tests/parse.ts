@@ -29,6 +29,7 @@ import {
   TreeReader,
   YamlTestsError,
   type Location,
+  type MapNode,
   type Read,
 } from "./tree.js";
 
@@ -303,14 +304,15 @@ function parseTest(
 
 /**
  * A test's own fields and its steps, either under `steps` or one step's keys
- * inline. A step under `steps` stays a node, read when it's parsed.
+ * inline. Each step is read when it's parsed, as the test's whole map if it's
+ * inline.
  */
 function readTest(
   reader: TreeReader,
   node: Node,
 ): {
   fields: Read<typeof TEST_FIELDS>;
-  steps: Array<Node | Read<typeof STEP>>;
+  steps: Array<Node | MapNode>;
   location: Location;
 } {
   const map = reader.expectMap(node, "a test");
@@ -337,8 +339,8 @@ function readTest(
   if (!STEP_KEYS.some((key) => entries.has(key))) {
     reader.fail(location, "a test needs steps, or one step's keys inline");
   }
-  const fields = reader.readShape(map, "a test", INLINE_TEST);
-  return { fields, steps: [fields], location };
+  const fields = reader.readShape(map, "a test", TEST_FIELDS);
+  return { fields, steps: [map], location };
 }
 
 /** Each override, parsed where only the fixtures above the one it replaces are in scope. */
@@ -367,12 +369,12 @@ function parseOverrides(
 
 function parseStep(
   ctx: ParseContext,
-  step: Node | Read<typeof STEP>,
+  step: Node | MapNode,
   scope: Scope,
 ): ParsedStep {
-  const fields = isNode(step)
+  const fields: Read<typeof STEP> = isNode(step)
     ? ctx.reader.expectShape(step, "a step", STEP)
-    : step;
+    : ctx.reader.readShape(step, "a test", INLINE_TEST);
   return {
     ...parseInput(ctx, fields, scope, "a step"),
     id: fields.id,

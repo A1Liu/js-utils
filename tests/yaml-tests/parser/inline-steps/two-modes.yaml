@@ -1,6 +1,6 @@
 tests:
   - name: a
-    call: ./m.ts
+    call: ""
     skip: true
     only: true
 expect:

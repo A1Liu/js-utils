@@ -1,0 +1,4 @@
+fixtures:
+  db: !call ./db.ts#open
+tests: [{ name: t, steps: [{ call: ./m.ts }] }]
+expect: { throws: "a-call-that-isn-t-a-map.yaml:2:7: !call takes a step: call, and args or params" }

@@ -30,9 +30,12 @@ type Checks = Array<[(typeof CHECKS)[number], unknown]>;
 export function defineYamlTests(file: string, modules: Modules): void {
   const parsed = parseYamlTests(readFileSync(file, "utf8"), file);
   for (const spec of parsed.tests) {
-    const register =
-      spec.mode === "run" ? test.sequential : test.sequential[spec.mode];
-    register(spec.name, (context) =>
+    const options = {
+      concurrent: false,
+      skip: spec.mode === "skip",
+      only: spec.mode === "only",
+    };
+    test(spec.name, options, (context) =>
       runTest(file, spec, parsed, modules, context),
     );
   }
@@ -164,7 +167,12 @@ async function prepare(
     return () => target(...args);
   }
   if (typeof (target as Partial<Step> | undefined)?.run === "function") {
-    return () => (target as Step).run(test, params);
+    const { params: schema } = target as Step;
+    if (!schema) return () => (target as Step).run(test, params);
+    const parsed = await at(file, "params", step.location, async () =>
+      schema.parse(params),
+    );
+    return () => (target as Step).run(test, parsed);
   }
   return fail(
     file,

@@ -1,0 +1,3 @@
+defaults: { calls: { ./m.ts: {}, ./m.ts#default: {} } }
+tests: [{ name: a, steps: [{ call: ./m.ts }] }]
+expect: { throws: "two-defaults-for-one-call.yaml:1:50: two defaults for ./m.ts#default" }

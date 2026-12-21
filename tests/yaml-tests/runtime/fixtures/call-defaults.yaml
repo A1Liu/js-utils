@@ -1,0 +1,15 @@
+fixtures:
+  captured: !call { call: ../../cases.ts#capture }
+defaults:
+  tests: { params: { file: 1 } }
+  calls: { ../../cases.ts#capture: { params: { call: 1 } } }
+tests:
+  - name: t
+    steps:
+      - call: ../../cases.ts#capture
+        params: { got: !from captured }
+        expect: { equal: { file: 1, call: 1, got: { call: 1 } } }
+expect:
+  equal:
+    t:
+      status: passed

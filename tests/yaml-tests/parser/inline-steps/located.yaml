@@ -1,0 +1,20 @@
+defaults:
+  tests: { call: ./m.ts }
+tests:
+  - name: a
+    args: [1]
+    expect: { todo: true, equal: 1 }
+  - name: b
+    <<: { args: [2] }
+    only: true
+expect:
+  match:
+    tests:
+      - location: "4:5"
+        steps:
+          - location: "4:5"
+            params: { location: "5:11" }
+            expect: { location: "6:13", todo: "6:21" }
+      - location: "7:5"
+        mode: only
+        steps: [{ location: "7:5", params: { location: "8:17" } }]

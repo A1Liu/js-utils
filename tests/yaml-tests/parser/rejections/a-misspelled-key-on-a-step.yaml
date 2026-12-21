@@ -1,0 +1,2 @@
+tests: [{ name: a, steps: [{ call: ./m.ts, expcet: { equal: 1 } }] }]
+expect: { throws: "a-misspelled-key-on-a-step.yaml:1:52: a step doesn't take expcet" }

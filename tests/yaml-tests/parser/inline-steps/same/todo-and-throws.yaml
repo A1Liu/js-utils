@@ -1,0 +1,19 @@
+defaults:
+  tests: { call: ./m.ts }
+tests:
+  - name: a
+    steps: [{ params: { a: 1 }, expect: { todo: true, throws: boom } }]
+  - name: a
+    params: { a: 1 }
+    expect: { todo: true, throws: boom }
+expect:
+  - at: tests.0.steps
+    equal: &steps
+      - params:
+          kind: map
+          entries: { a: { kind: value, value: 1, location: true } }
+          location: true
+        uses: []
+        location: true
+        expect: { throws: { message: boom }, todo: true, location: true }
+  - { at: tests.1.steps, equal: *steps }

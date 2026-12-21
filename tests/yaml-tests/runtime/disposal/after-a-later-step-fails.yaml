@@ -1,0 +1,16 @@
+tests:
+  - name: t
+    steps:
+      - { call: ../../cases.ts#open, args: [first] }
+      - { call: ../../cases.ts#fail }
+expect:
+  equal:
+    t:
+      status: failed
+      error:
+        name: Error
+        message: failed
+        at:
+          - step 5:9
+      log:
+        - dispose first

@@ -1,0 +1,4 @@
+tests:
+  - name: runs an inline step as the test's one step
+    call: ../harness.ts#run
+    params: { folder: inline-steps }

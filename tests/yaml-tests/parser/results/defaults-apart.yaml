@@ -1,0 +1,28 @@
+defaults:
+  tests:
+    call: ./m.ts#f
+    params: { a: 1 }
+tests:
+  - name: t
+    steps:
+      - params: { b: 2 }
+      - call: ./m.ts#g
+        args: [1]
+expect:
+  - at: defaults.tests
+    match: { call: { module: ./m.ts, export: f }, params: { kind: map } }
+  - at: tests.0.steps.0
+    equal:
+      params:
+        kind: map
+        entries: { b: { kind: value, value: 2, location: "8:22" } }
+        location: "8:17"
+      uses: []
+      location: "8:9"
+  - { at: tests.0.steps.1.call, equal: { module: ./m.ts, export: g } }
+  - at: tests.0.steps.1.params.entries
+    equal:
+      args:
+        kind: array
+        items: [{ kind: value, value: 1, location: "10:16" }]
+        location: "10:15"

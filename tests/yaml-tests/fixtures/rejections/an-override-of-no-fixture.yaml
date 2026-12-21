@@ -1,0 +1,2 @@
+tests: [{ name: t, overrides: { nope: 1 }, steps: [{ call: ./m.ts }] }]
+expect: { throws: "an-override-of-no-fixture.yaml:1:39: no fixture has name nope" }

@@ -1,0 +1,5 @@
+call: ./m.ts
+tests:
+  - name: t
+    steps: [{ call: ./m.ts }]
+expect: { at: tests.0.steps, match: [{}] }

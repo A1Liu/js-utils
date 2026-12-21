@@ -8,3 +8,6 @@
 /pnpm-lock.yaml
 /.env
 
+
+# Inputs the YAML tests runner is tested on; their expected locations depend on their layout
+/tests/yaml-tests/*/*/

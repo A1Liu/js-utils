@@ -1,0 +1,8 @@
+tests:
+  - name: reads an inline step as the test's one step
+    call: ../harness.ts#parse
+    params: { folder: inline-steps/same, locations: false }
+
+  - name: rejects what a test can't take, where it is
+    call: ../harness.ts#parse
+    params: { folder: inline-steps }

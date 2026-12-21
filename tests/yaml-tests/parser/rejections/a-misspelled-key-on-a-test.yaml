@@ -1,0 +1,2 @@
+tests: [{ name: a, override: {}, steps: [{ call: ./m.ts }] }]
+expect: { throws: "a-misspelled-key-on-a-test.yaml:1:30: a test doesn't take override" }

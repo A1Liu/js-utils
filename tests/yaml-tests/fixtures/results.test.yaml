@@ -1,0 +1,5 @@
+tests:
+  - name: parses fixtures into steps
+    steps:
+      - call: ../harness.ts#parse
+        params: { folder: results }

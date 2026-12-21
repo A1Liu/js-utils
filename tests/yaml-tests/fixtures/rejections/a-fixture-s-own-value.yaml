@@ -1,0 +1,3 @@
+fixtures: { a: [!from a] }
+tests: [{ name: t, steps: [{ call: ./m.ts }] }]
+expect: { throws: "a-fixture-s-own-value.yaml:1:23: no fixture above has name a" }

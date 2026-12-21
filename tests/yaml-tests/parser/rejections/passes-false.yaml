@@ -1,0 +1,2 @@
+tests: [{ name: a, steps: [{ call: ./m.ts, expect: { passes: false } }] }]
+expect: { throws: "passes-false.yaml:1:62: passes must be true; use throws for a step that fails" }

@@ -1,0 +1,5 @@
+tests:
+  - name: parses files into tests
+    steps:
+      - call: ../harness.ts#parse
+        params: { folder: results }

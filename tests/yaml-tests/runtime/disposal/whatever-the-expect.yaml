@@ -1,0 +1,34 @@
+defaults: { tests: { call: ../../cases.ts#open, args: [a] } }
+tests:
+  - name: its expect fails
+    steps: [{ expect: { match: { name: b } } }]
+  - name: it returns instead of throwing
+    steps: [{ expect: { throws: true } }]
+  - name: its todo expect doesn't hold
+    steps: [{ expect: { todo: true, equal: 1 } }]
+  - name: it has no output for a todo throw
+    steps: [{ expect: { todo: true, throws: true } }]
+  - name: its todo passes holds
+    steps: [{ expect: { todo: true, passes: true } }]
+expect:
+  match:
+    its expect fails:
+      status: failed
+      log:
+        - dispose a
+    it returns instead of throwing:
+      status: failed
+      log:
+        - dispose a
+    its todo expect doesn't hold:
+      status: passed
+      log:
+        - dispose a
+    it has no output for a todo throw:
+      status: passed
+      log:
+        - dispose a
+    its todo passes holds:
+      status: failed
+      log:
+        - dispose a

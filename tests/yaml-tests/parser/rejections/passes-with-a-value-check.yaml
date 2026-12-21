@@ -1,2 +1,2 @@
 tests: [{ name: a, steps: [{ call: ./m.ts, expect: { passes: true, equal: 1 } }] }]
-expect: { throws: "passes-with-a-value-check.yaml:1:52: passes can't go with equal or match" }
+expect: { throws: "passes-with-a-value-check.yaml:1:52: passes can't go with equal, match or arrayEqualsUnordered" }

@@ -27,9 +27,12 @@ type Checks = Array<["equal" | "match", unknown]>;
 export function defineYamlTests(file: string, modules: Modules): void {
   const parsed = parseYamlTests(readFileSync(file, "utf8"), file);
   for (const spec of parsed.tests) {
-    const register =
-      spec.mode === "run" ? test.sequential : test.sequential[spec.mode];
-    register(spec.name, (context) =>
+    const options = {
+      concurrent: false,
+      skip: spec.mode === "skip",
+      only: spec.mode === "only",
+    };
+    test(spec.name, options, (context) =>
       runTest(file, spec, parsed, modules, context),
     );
   }

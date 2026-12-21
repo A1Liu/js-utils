@@ -1,0 +1,13 @@
+tests:
+  - name: t
+    steps:
+      - call: ../../cases.ts#notAStep.nam
+expect:
+  equal:
+    t:
+      status: failed
+      error:
+        name: TypeError
+        message: "../../cases.ts#notAStep.nam is undefined"
+        at:
+          - step 4:9

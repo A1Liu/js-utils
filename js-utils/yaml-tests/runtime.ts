@@ -156,7 +156,11 @@ async function prepare(
     );
   };
 
-  const { target, holder } = ref ? resolve(modules, ref) : {};
+  const { target, holder } = ref
+    ? await at(file, step.id ?? "step", step.location, async () =>
+        resolve(modules, ref),
+      )
+    : {};
   const name = ref && refKey(ref);
   if (typeof target === "function") {
     const extra = Object.keys(params).find((key) => key !== "args");
@@ -417,9 +421,17 @@ function resolve(
 ): { target: unknown; holder: unknown } {
   let holder: unknown;
   let target: unknown = modules[module]?.[name];
+  let path = `${module}#${name}`;
   for (const property of properties) {
+    if (target == null) {
+      throw new TypeError(`${path} is ${target}, so it has no ${property}`);
+    }
     holder = target;
-    target = (holder as Record<string, unknown> | null | undefined)?.[property];
+    target = (holder as Record<string, unknown>)[property];
+    path += `.${property}`;
+  }
+  if (properties.length > 0 && target === undefined) {
+    throw new TypeError(`${path} is undefined`);
   }
   return { target, holder };
 }

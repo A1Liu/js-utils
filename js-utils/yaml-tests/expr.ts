@@ -74,7 +74,10 @@ export type Scope = "fixtures" | "defaults" | "calls" | ReadonlySet<string>;
 /** What parsing shares: the document's reader and where module refs go. */
 export interface ParseContext {
   reader: TreeReader;
-  /** Parses `path#export` and records the module for the plugin to import. */
+  /**
+   * Parses `path#export.property...` and records the module for the plugin to
+   * import.
+   */
   ref(text: string): ModuleRef;
   /** The fixtures `!from` can refer to here. */
   fixtures: ReadonlySet<string>;

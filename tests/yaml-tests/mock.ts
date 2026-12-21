@@ -1,6 +1,9 @@
 // Steps that record each call, its result, and when the runner disposed that
 // result, so the runner's own suites can check what it did with them.
 
+const tracked = new WeakSet<object>();
+let disposalOrd = 1;
+
 function step<Params extends Array<any>, Ret>(
   fn: (...params: [...Params]) => Ret,
 ): (...params: Params) => Promise<Awaited<Ret>> {
@@ -20,31 +23,44 @@ function step<Params extends Array<any>, Ret>(
     calls: [] as Call[],
   };
 
-  let disposalOrd = 1;
-
   const trackDisposal = (ret: unknown, call: Call): void => {
     if (!ret || (typeof ret !== "object" && typeof ret !== "function")) return;
+    if (tracked.has(ret)) return;
+    tracked.add(ret);
+
+    let disposing = false;
+    const complete = <T>(r: T): T => {
+      call.disposalComplete = true;
+      return r;
+    };
 
     for (const key of [Symbol.dispose, Symbol.asyncDispose]) {
       const dispose = (ret as any)[key];
       if (typeof dispose !== "function") continue;
 
-      const complete = <T>(r: T): T => {
-        call.disposalComplete = true;
-        return r;
-      };
-      Object.defineProperty(ret, key, {
+      Reflect.defineProperty(ret, key, {
         configurable: true,
         writable: true,
         value(this: unknown) {
+          if (disposing) return dispose.call(this);
+          disposing = true;
           call.disposalOrdinal = disposalOrd++;
           ctx.stats.disposalCalls += 1;
 
-          const r = dispose.call(this);
-
-          return key === Symbol.asyncDispose
-            ? Promise.resolve(r).then(complete)
-            : complete(r);
+          if (key === Symbol.dispose) {
+            try {
+              return complete(dispose.call(this));
+            } finally {
+              disposing = false;
+            }
+          }
+          return (async () => {
+            try {
+              return complete(await dispose.call(this));
+            } finally {
+              disposing = false;
+            }
+          })();
         },
       });
     }
@@ -114,4 +130,18 @@ class Resource implements Disposable {
 
 export const open = step((name: string): Resource => {
   return new Resource(name);
+});
+
+export const openFrozen = step((name: string): Resource => {
+  return Object.freeze(new Resource(name));
+});
+
+class AsyncResource extends Resource implements AsyncDisposable {
+  async [Symbol.asyncDispose](): Promise<void> {
+    this[Symbol.dispose]();
+  }
+}
+
+export const openAsync = step((name: string): AsyncResource => {
+  return new AsyncResource(name);
 });

@@ -1,0 +1,46 @@
+fixtures:
+  db: !call { call: ../../cases.ts#open, args: [db] }
+defaults:
+  tests: { call: ../../cases.ts#add, args: [1, 2] }
+  calls:
+    ../../cases.ts#capture: { params: { db: !from db } }
+tests:
+  - name: takes the file's defaults
+    expect: { equal: 3 }
+  - name: takes a call's defaults
+    call: ../../cases.ts#capture
+    expect: { match: { args: [1, 2], db: { name: db } } }
+  - name: fails where the test is
+    call: ../../cases.ts#fail
+  - name: fails where expect is
+    expect: { equal: 4 }
+  - name: passes a todo that doesn't hold
+    expect: { todo: true, equal: 4 }
+  - name: expects a throw
+    call: ../../cases.ts#fail
+    expect: { throws: failed }
+  - name: passes a todo throw that doesn't happen
+    expect: { todo: true, throws: true }
+expect:
+  equal:
+    takes the file's defaults: &passed { status: passed }
+    takes a call's defaults: { status: passed, log: [dispose db] }
+    fails where the test is:
+      status: failed
+      error: { name: Error, message: failed, at: [step 13:5] }
+    fails where expect is:
+      status: failed
+      error:
+        name: AssertionError
+        message: expected 3 to deeply equal 4
+        at: [expect 16:13]
+    passes a todo that doesn't hold:
+      status: passed
+      annotations:
+        - { type: todo, message: "18:21: expected 3 to deeply equal 4" }
+    expects a throw: *passed
+    passes a todo throw that doesn't happen:
+      status: passed
+      annotations:
+        - type: todo
+          message: "23:21: expected the call to throw, but it returned 3"

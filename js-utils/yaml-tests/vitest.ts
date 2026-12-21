@@ -35,6 +35,10 @@
 //           params: { rows: [!from sum, !from seeded] }
 //         - args: [0.1, 0.2]     # a known bug: passes until `expect` holds
 //           expect: { todo: true, equal: 0.3 }
+//     - name: subtracts          # a one-step test can put its step inline,
+//       call: ./math.ts#sub      # without `steps` or `id`
+//       args: [3, 1]
+//       expect: { equal: 2 }
 //
 // `args: x` is `params: { args: x }`. A step's Disposable output is disposed
 // after the test, with the fixtures', last first. Paths are relative to the

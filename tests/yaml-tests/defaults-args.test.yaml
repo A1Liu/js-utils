@@ -1,4 +1,4 @@
 defaults: { tests: { call: ./math.ts#add, args: [1, 2] } }
 tests:
   - name: takes args from defaults for a function
-    steps: [{ expect: { equal: 3 } }]
+    expect: { equal: 3 }

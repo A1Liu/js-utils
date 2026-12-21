@@ -1,0 +1,15 @@
+fixtures:
+  bad: !call { call: ../../cases.ts#open, args: [bad] }
+defaults:
+  calls: { ../../cases.ts#add: { args: [1, 2] } }
+tests:
+  - name: a later step fails
+    steps: [{ call: ../../cases.ts#add, expect: { todo: true, equal: 4 } }, { call: ../../cases.ts#fail }]
+  - name: a cleanup throws
+    call: ../../cases.ts#id
+    args: [!from bad]
+    expect: { todo: true, equal: 1 }
+expect:
+  match:
+    a later step fails: { status: failed, error: { message: failed } }
+    a cleanup throws: { status: failed, error: { message: cleanup failed } }

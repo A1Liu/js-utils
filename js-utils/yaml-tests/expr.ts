@@ -10,10 +10,12 @@ import {
   type TreeReader,
 } from "./tree.js";
 
-/** `path#export`; the export defaults to `default`. */
+/** `path#export.property...`; the export defaults to `default`. */
 export interface ModuleRef {
   module: string;
   export: string;
+  /** Properties read off the export, in order. */
+  properties: Array<string>;
 }
 
 export interface ExprValue {

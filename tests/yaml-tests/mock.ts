@@ -1,6 +1,5 @@
-import { vi } from "vitest";
-
-if ((vi as any) === 1) console.log(vi);
+// Steps that record each call, its result, and when the runner disposed that
+// result, so the runner's own suites can check what it did with them.
 
 function step<Params extends Array<any>, Ret>(
   fn: (...params: [...Params]) => Ret,
@@ -23,73 +22,58 @@ function step<Params extends Array<any>, Ret>(
 
   let disposalOrd = 1;
 
+  const trackDisposal = (ret: unknown, call: Call): void => {
+    if (!ret || (typeof ret !== "object" && typeof ret !== "function")) return;
+
+    for (const key of [Symbol.dispose, Symbol.asyncDispose]) {
+      const dispose = (ret as any)[key];
+      if (typeof dispose !== "function") continue;
+
+      const complete = <T>(r: T): T => {
+        call.disposalComplete = true;
+        return r;
+      };
+      Object.defineProperty(ret, key, {
+        configurable: true,
+        writable: true,
+        value(this: unknown) {
+          call.disposalOrdinal = disposalOrd++;
+          ctx.stats.disposalCalls += 1;
+
+          const r = dispose.call(this);
+
+          return key === Symbol.asyncDispose
+            ? Promise.resolve(r).then(complete)
+            : complete(r);
+        },
+      });
+    }
+  };
+
   const stepFn = async (...params: Params): Promise<Awaited<Ret>> => {
     ctx.stats.calls += 1;
     const { promise, resolve, reject } = Promise.withResolvers<Awaited<Ret>>();
+    promise.catch(() => {});
     const call: Call = {
       params: [...params] as Params,
       ret: promise,
     };
     ctx.calls.push(call);
 
+    let ret: Awaited<Ret>;
     try {
-      const ret = await fn(...params);
-      ctx.stats.successes += 1;
-      resolve(ret);
-
-      if (!ret || typeof ret === "object" || typeof ret === "function") {
-        return ret;
-      }
-
-      const retProxy = new Proxy(ret, {
-        get(obj, prop) {
-          if (prop === Symbol.asyncDispose) {
-            const dispose = (obj as any)[prop];
-            if (typeof dispose === "function") {
-              return async () => {
-                call.disposalOrdinal = disposalOrd++;
-                ctx.stats.disposalCalls += 1;
-
-                const r = await dispose.call(obj);
-
-                call.disposalComplete = true;
-
-                return r;
-              };
-            }
-          }
-
-          if (prop === Symbol.dispose) {
-            const dispose = (obj as any)[prop];
-            if (typeof dispose === "function") {
-              return () => {
-                call.disposalOrdinal = disposalOrd++;
-                ctx.stats.disposalCalls += 1;
-
-                const r = dispose.call(obj);
-
-                call.disposalComplete = true;
-
-                return r;
-              };
-            }
-          }
-
-          return (obj as any)[prop];
-        },
-
-        set(obj, prop, value) {
-          (obj as any)[prop] = value;
-          return true;
-        },
-      });
-
-      return retProxy;
+      ret = await fn(...params);
     } catch (error) {
       ctx.stats.errors += 1;
       reject(error);
       throw error;
     }
+
+    ctx.stats.successes += 1;
+    resolve(ret);
+    trackDisposal(ret, call);
+
+    return ret;
   };
 
   stepFn.stats = () => ctx.stats;

@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { inspect } from "node:util";
 import stringify from "fast-json-stable-stringify";
 import { test, type TestContext } from "vitest";
-import type { Expr, ExprCall } from "./expr.js";
+import type { Expr, ExprCall, ModuleRef } from "./expr.js";
 import {
   parseYamlTests,
   type ExpectedThrow,
@@ -156,20 +156,20 @@ async function prepare(
     );
   };
 
-  const target = ref && modules[ref.module]?.[ref.export];
-  const name = ref && `${ref.module}#${ref.export}`;
+  const { target, holder } = ref ? resolve(modules, ref) : {};
+  const name = ref && refKey(ref);
   if (typeof target === "function") {
     const extra = Object.keys(params).find((key) => key !== "args");
     if (extra !== undefined) {
       const message = `${name} is a function, so it takes args, not ${extra}`;
       return fail(file, "params", locate(extra), message);
     }
-    if (!Object.hasOwn(params, "args")) return () => target();
+    if (!Object.hasOwn(params, "args")) return () => target.call(holder);
     const { args } = params;
     if (!Array.isArray(args)) {
       return fail(file, "args", locate("args"), "args must be a list");
     }
-    return () => target(...args);
+    return () => target.apply(holder, args);
   }
   if (typeof (target as Partial<Step> | undefined)?.run === "function") {
     const { params: schema } = target as Step;
@@ -408,6 +408,20 @@ function environment(
 /** Whether `error` is what `context.skip()` throws to stop a test. */
 function isSkip(error: unknown): boolean {
   return (error as { code?: unknown } | null)?.code === "VITEST_PENDING";
+}
+
+/** `ref`'s target, and the value it was read off, as a method's `this`. */
+function resolve(
+  modules: Modules,
+  { module, export: name, properties }: ModuleRef,
+): { target: unknown; holder: unknown } {
+  let holder: unknown;
+  let target: unknown = modules[module]?.[name];
+  for (const property of properties) {
+    holder = target;
+    target = (holder as Record<string, unknown> | null | undefined)?.[property];
+  }
+  return { target, holder };
 }
 
 function disposerOf(value: unknown): (() => unknown) | undefined {

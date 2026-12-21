@@ -498,19 +498,23 @@ function parseThrows(ctx: ParseContext, node: Node): ExpectedThrow {
   );
 }
 
-/** `ref` as `path#export`, the key of its per-call defaults. */
-export function refKey({ module, export: name }: ModuleRef): string {
-  return `${module}#${name}`;
+/** `ref` as `path#export.property...`, the key of its per-call defaults. */
+export function refKey({
+  module,
+  export: name,
+  properties,
+}: ModuleRef): string {
+  return `${module}#${[name, ...properties].join(".")}`;
 }
 
 /**
- * `path#export`, split at the last `#` when an identifier follows it, so
- * `#subpath` imports and `#` in paths still work. The export defaults to
- * `default`.
+ * `path#export.property...`, split at the last `#` when dotted identifiers
+ * follow it, so `#subpath` imports and `#` in paths still work. The export
+ * defaults to `default`.
  */
 export function parseRef(text: string): ModuleRef {
-  const match = /^(.+)#([A-Za-z_$][\w$]*)$/.exec(text);
-  return match
-    ? { module: match[1], export: match[2] }
-    : { module: text, export: "default" };
+  const match = /^(.+)#([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*)$/.exec(text);
+  if (!match) return { module: text, export: "default", properties: [] };
+  const [name, ...properties] = match[2].split(".");
+  return { module: match[1], export: name, properties };
 }

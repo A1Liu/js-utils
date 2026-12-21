@@ -35,3 +35,5 @@ const count: Step<{ ledger: Ledger; count: number }> = {
   },
 };
 export default count;
+
+export const checks = { count };

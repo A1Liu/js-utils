@@ -39,3 +39,10 @@ tests:
   - name: keeps non-finite numbers
     args: [.inf, 1]
     expect: { equal: .inf }
+
+  - name: calls a function an export holds, on that export
+    steps:
+      - call: ./math.ts#counter.bump
+        expect: { equal: 1 }
+      - call: ./math.ts#counter.bump
+        expect: { equal: 2 }

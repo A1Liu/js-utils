@@ -10,6 +10,8 @@ tests:
         params: { ledger: !from ledger, rows: [{ amount: 5 }, { amount: 10 }] }
       - call: ./ledger.ts
         params: { ledger: !from ledger, count: 2 }
+      - call: ./ledger.ts#checks.count
+        params: { ledger: !from ledger, count: 2 }
 
   - name: later steps still see state after an expected throw
     steps:

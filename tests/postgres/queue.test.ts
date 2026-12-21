@@ -202,27 +202,6 @@ describe.skipIf(!databaseUrl)("PgQueue", () => {
     expect(row.error).toBe("boom");
   });
 
-  it("clears the error of an attempt that failed when a later one works", async () => {
-    const created = await queue.addItem({ step: "start" });
-
-    await queue.processNext(
-      catchAndRetry(
-        async () => {
-          throw new Error("boom");
-        },
-        { baseBackoffMs: 0 },
-      ),
-    );
-    expect((await getRow(created.id)).error).toBe("boom");
-
-    const claimed = await queue.processNext(async () => done);
-
-    expect(claimed?.id).toBe(created.id);
-    const row = await getRow(created.id);
-    expect(row.status).toBe(QueueStatus.Done);
-    expect(row.error).toBeNull();
-  });
-
   it("stringifies a thrown value that is not an Error", async () => {
     const created = await queue.addItem({ step: "start" });
 

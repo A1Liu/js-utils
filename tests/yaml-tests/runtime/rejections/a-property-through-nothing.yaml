@@ -1,0 +1,13 @@
+tests:
+  - name: t
+    steps:
+      - call: ../../cases.ts#id.missing.f
+expect:
+  equal:
+    t:
+      status: failed
+      error:
+        name: TypeError
+        message: ../../cases.ts#id.missing.f is neither a function nor an object with a run method
+        at:
+          - step 4:9

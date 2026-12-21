@@ -19,7 +19,7 @@ expect:
         location: "8:17"
       uses: []
       location: "8:9"
-  - { at: tests.0.steps.1.call, equal: { module: ./m.ts, export: g } }
+  - { at: tests.0.steps.1.call, equal: { module: ./m.ts, export: g, properties: [] } }
   - at: tests.0.steps.1.params.entries
     equal:
       args:

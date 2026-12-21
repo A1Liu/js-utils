@@ -30,3 +30,10 @@ export function append<T>(list: Array<T>, item: T): Array<T> {
   list.push(item);
   return list;
 }
+
+export const counter = {
+  count: 0,
+  bump(): number {
+    return ++this.count;
+  },
+};

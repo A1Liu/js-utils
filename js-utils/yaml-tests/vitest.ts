@@ -44,7 +44,9 @@
 //
 // `args: x` is `params: { args: x }`. A step's Disposable output is disposed
 // after the test, with the fixtures', last first. Paths are relative to the
-// YAML file. See `parse.ts` for the full shape and `types.ts` for `Step`.
+// YAML file. A call can name a property of an export, like
+// `./m.ts#mock.calls`, and a function there is called on what holds it.
+// See `parse.ts` for the full shape and `types.ts` for `Step`.
 
 import { extname } from "node:path";
 import { fileURLToPath } from "node:url";

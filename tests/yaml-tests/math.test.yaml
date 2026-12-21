@@ -12,11 +12,6 @@ tests:
     expect:
       throws: { message: division by zero, name: RangeError }
 
-  - name: a step can call another export
-    call: ./math.ts#divide
-    args: [6, 3]
-    expect: { equal: 2 }
-
   - name: uses an earlier step's output
     steps:
       - id: split

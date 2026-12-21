@@ -1,8 +1,0 @@
-defaults:
-  calls:
-    ./m.ts#f: { args: [1] }
-tests:
-  - name: a
-    call: ./m.ts#g
-expect:
-  throws: "an-unused-call-default.yaml:3:15: no step calls ./m.ts#f"

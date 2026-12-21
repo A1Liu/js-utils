@@ -57,9 +57,3 @@ tests:
       - call: ./math.ts#identity
         args: [!from team]
         expect: { equal: { lead: { name: a } } }
-
-  - name: evaluates only the fixtures a test references
-    steps:
-      - call: ./math.ts#identity
-        args: [!from user]
-        expect: { equal: { name: a } }

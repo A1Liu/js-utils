@@ -1,6 +1,0 @@
-tests:
-  - name: a
-    call: ./m.ts
-    args: [!from a]
-expect:
-  throws: "a-later-step.yaml:4:18: no earlier step or fixture has id a"

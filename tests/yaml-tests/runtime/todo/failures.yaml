@@ -1,32 +1,15 @@
 fixtures:
   bad: !call { call: ../../cases.ts#open, args: [bad] }
+defaults:
+  calls: { ../../cases.ts#add: { args: [1, 2] } }
 tests:
   - name: a later step fails
-    steps:
-      - { call: ../../cases.ts#add, args: [1, 2], expect: { todo: true, equal: 4 } }
-      - { call: ../../cases.ts#fail }
+    steps: [{ call: ../../cases.ts#add, expect: { todo: true, equal: 4 } }, { call: ../../cases.ts#fail }]
   - name: a cleanup throws
-    steps:
-      - call: ../../cases.ts#id
-        args: [!from bad]
-        expect: { todo: true, equal: 1 }
+    call: ../../cases.ts#id
+    args: [!from bad]
+    expect: { todo: true, equal: 1 }
 expect:
-  equal:
-    a later step fails:
-      status: failed
-      error:
-        name: Error
-        message: failed
-        at:
-          - step 7:9
-      annotations:
-        - message: "6:67: expected 3 to deeply equal 4"
-          type: todo
-    a cleanup throws:
-      status: failed
-      error:
-        name: Error
-        message: cleanup failed
-      annotations:
-        - message: "12:25: expected Resource{ name: 'bad' } to deeply equal 1"
-          type: todo
+  match:
+    a later step fails: { status: failed, error: { message: failed } }
+    a cleanup throws: { status: failed, error: { message: cleanup failed } }

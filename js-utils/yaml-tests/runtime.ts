@@ -31,7 +31,7 @@ export function defineYamlTests(file: string, modules: Modules): void {
   const parsed = parseYamlTests(readFileSync(file, "utf8"), file);
   for (const spec of parsed.tests) {
     const options = {
-      concurrent: false,
+      concurrent: parsed.concurrent,
       skip: spec.mode === "skip",
       only: spec.mode === "only",
     };
@@ -48,11 +48,17 @@ export function defineYamlTests(file: string, modules: Modules): void {
 export async function runTest(
   file: string,
   spec: ParsedTest,
-  { fixtures, defaults }: Pick<ParsedFile, "fixtures" | "defaults">,
+  {
+    fixtures,
+    defaults,
+    concurrent,
+  }: Pick<ParsedFile, "fixtures" | "defaults" | "concurrent">,
   modules: Modules,
   test: TestContext,
 ): Promise<void> {
-  const restoreEnv = applyEnv(spec.env);
+  // Tests that run at once don't set env, and restoring one's snapshot would
+  // undo what the others write.
+  const restoreEnv = concurrent ? () => {} : applyEnv(spec.env);
   const disposals = new Map<unknown, () => unknown>();
   const disposeLater: DisposeLater = (value) => {
     const dispose = disposerOf(value);

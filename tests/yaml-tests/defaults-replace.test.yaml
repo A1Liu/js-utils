@@ -6,7 +6,6 @@ defaults:
     params: { db: !from a }
 tests:
   - name: replaces a default that isn't a plain object
-    steps:
-      - call: ./runner.ts#capture
-        params: { db: !from b }
-        expect: { match: { params: { db: { name: b } } } }
+    call: ./runner.ts#capture
+    params: { db: !from b }
+    expect: { match: { params: { db: { name: b } } } }

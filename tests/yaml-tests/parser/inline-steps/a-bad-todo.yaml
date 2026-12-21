@@ -1,0 +1,5 @@
+tests:
+  - name: a
+    call: ./m.ts
+    expect: { todo: yes, passes: true }
+expect: { throws: "a-bad-todo.yaml:4:21: todo must be true or false" }

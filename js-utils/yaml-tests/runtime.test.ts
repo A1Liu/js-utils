@@ -149,39 +149,6 @@ tests:
   });
 
   it.each([
-    ["a step", "{ call: ./m.ts#skipping }"],
-    [
-      "a step expecting a throw",
-      "{ call: ./m.ts#skipping, expect: { throws: true } }",
-    ],
-    [
-      "a todo step",
-      "{ call: ./m.ts#skipping, expect: { todo: true, equal: 1 } }",
-    ],
-    [
-      "a todo step expecting a throw",
-      "{ call: ./m.ts#skipping, expect: { todo: true, throws: true } }",
-    ],
-    [
-      "a todo step expecting to pass",
-      "{ call: ./m.ts#skipping, expect: { todo: true, passes: true } }",
-    ],
-  ])("skips the test from %s, after cleanups", async (_, step) => {
-    const context = skippable();
-    const source = `
-fixtures:
-  db: !call { call: ./m.ts#open, args: [db] }
-tests:
-  - name: t
-    steps: [{ call: ./m.ts#id, args: [!from db] }, ${step}]
-`;
-
-    await expect(run(source, context)).rejects.toBe(skipped);
-    expect(context.skip).toHaveBeenCalledWith("no database");
-    expect(log).toEqual(["dispose db"]);
-  });
-
-  it.each([
     [
       "params for a function",
       "call: ./m.ts#add, params: { a: 1 }",

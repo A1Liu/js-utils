@@ -1,6 +1,6 @@
 fixtures:
-  a: !call { call: ./factories.ts#openDb, args: [a] }
-  b: !call { call: ./factories.ts#openDb, args: [b] }
+  a: !call { call: ./mock.ts#open, args: [a] }
+  b: !call { call: ./mock.ts#open, args: [b] }
 defaults:
   tests:
     params: { db: !from a }

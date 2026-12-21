@@ -1,7 +1,7 @@
 fixtures:
   user: { name: a }
   team: { lead: !from user }
-  opened: !call { call: ./fixture-calls.ts#open, args: [fixture] }
+  opened: !call { call: ./mock.ts#open, args: [fixture] }
 tests:
   - name: overrides a fixture, for the fixtures that use it too
     overrides:
@@ -24,26 +24,26 @@ tests:
 
   - name: calls an override's step when a step first uses it
     overrides:
-      opened: !call { call: ./fixture-calls.ts#open, args: [override] }
+      opened: !call { call: ./mock.ts#open, args: [override] }
     steps:
-      - call: ./fixture-calls.ts#take
-        expect: { equal: [] }
-      - call: ./fixture-calls.ts#nameOf
-        args: [!from opened]
+      - call: ./mock.ts#open.stats
+        expect: { match: { calls: 0 } }
+      - call: ./mock.ts#id
+        args: [!from opened.name]
         expect: { equal: override }
-      - call: ./fixture-calls.ts#take
-        expect: { equal: [open override] }
+      - call: ./mock.ts#open.calls
+        expect: { match: [{ params: [override] }] }
 
   - name: disposed what the override's step returned
-    call: ./fixture-calls.ts#take
-    expect: { equal: [close override] }
+    call: ./mock.ts#open.calls
+    expect: { match: [{ params: [override], disposalComplete: true }] }
 
   - name: overrides a !call with a value
     overrides:
       opened: { name: plain }
     steps:
-      - call: ./fixture-calls.ts#nameOf
-        args: [!from opened]
+      - call: ./mock.ts#id
+        args: [!from opened.name]
         expect: { equal: plain }
-      - call: ./fixture-calls.ts#take
-        expect: { equal: [] }
+      - call: ./mock.ts#open.stats
+        expect: { match: { calls: 1 } }

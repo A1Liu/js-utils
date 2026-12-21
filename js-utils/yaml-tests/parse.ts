@@ -45,6 +45,8 @@ export interface ParsedStep extends ParsedInput {
 export interface ParsedExpect {
   equal?: Expr;
   match?: Expr;
+  /** The same items as a list, in any order, each as many times. */
+  arrayEqualsUnordered?: Expr;
   throws?: ExpectedThrow;
   /** The call must return, and nothing else is checked. */
   passes?: true;
@@ -121,12 +123,20 @@ const TEST_FIELDS = z.object({
   skip: z.boolean().optional(),
   only: z.boolean().optional(),
 });
-const TEST = TEST_FIELDS.extend({ steps: z.array(z.unknown()).nonempty() });
+const TEST = TEST_FIELDS.extend({
+  steps: z.array(z.unknown()).nonempty(),
+}).strict();
 /** A one-step test, with the step's keys beside the test's. */
 const INLINE_TEST = TEST_FIELDS.extend(STEP.omit({ id: true }).shape).strict();
 const STEP_KEYS = Object.keys(STEP.shape);
 const MODES = ["skip", "only"] as const;
-const EXPECTATIONS = ["equal", "match", "throws", "passes"];
+const EXPECTATIONS = [
+  "equal",
+  "match",
+  "arrayEqualsUnordered",
+  "throws",
+  "passes",
+];
 const THROWS = z
   .object({
     message: z.string().min(1).optional(),
@@ -393,7 +403,7 @@ function parseExpect(
   if (keys.length === 0 || keys.some((key) => !EXPECTATIONS.includes(key))) {
     return reader.fail(
       location,
-      "expect takes equal, match, throws and passes",
+      "expect takes equal, match, arrayEqualsUnordered, throws and passes",
     );
   }
   const throws = entries.get("throws");
@@ -402,7 +412,10 @@ function parseExpect(
   }
   const passes = entries.get("passes");
   if (passes && keys.length > 1) {
-    return reader.fail(location, "passes can't go with equal or match");
+    return reader.fail(
+      location,
+      "passes can't go with equal, match or arrayEqualsUnordered",
+    );
   }
   if (passes && !reader.expectShape(passes, "passes", z.boolean())) {
     return reader.fail(
@@ -418,6 +431,7 @@ function parseExpect(
   return {
     equal: expr("equal"),
     match: expr("match"),
+    arrayEqualsUnordered: expr("arrayEqualsUnordered"),
     throws: throws && parseThrows(ctx, throws),
     passes: passes && true,
     todo: todo && parseTodo(ctx, todo),

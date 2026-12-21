@@ -11,4 +11,5 @@ expect:
       kind: call
       step: { call: { module: ./db.ts, export: open }, params: { kind: map } }
       location: "3:5"
+  - { at: fixtures.db.step.params.entries.args.items.0.value, equal: main }
   - { at: modules, equal: [./db.ts, ./m.ts] }

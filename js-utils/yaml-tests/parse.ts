@@ -1,4 +1,11 @@
-import { isMap, isScalar, LineCounter, parseDocument, type Node } from "yaml";
+import {
+  isMap,
+  isNode,
+  isScalar,
+  LineCounter,
+  parseDocument,
+  type Node,
+} from "yaml";
 import { z } from "zod";
 import {
   ID,
@@ -106,14 +113,17 @@ const STEP = INPUT.extend({
   id: z.string().regex(ID, "a step id is letters, digits, _ and -").optional(),
   expect: z.unknown().optional(),
 }).strict();
-const TEST = z.object({
+const TEST_FIELDS = z.object({
   name: z.string().min(1),
   env: ENV.optional(),
   overrides: z.record(z.unknown()).optional(),
-  steps: z.array(z.unknown()).nonempty(),
   skip: z.boolean().optional(),
   only: z.boolean().optional(),
 });
+const TEST = TEST_FIELDS.extend({ steps: z.array(z.unknown()).nonempty() });
+/** A one-step test, with the step's keys beside the test's. */
+const INLINE_TEST = TEST_FIELDS.extend(STEP.omit({ id: true }).shape).strict();
+const STEP_KEYS = Object.keys(STEP.shape);
 const MODES = ["skip", "only"] as const;
 const EXPECTATIONS = ["equal", "match", "throws", "passes"];
 const THROWS = z
@@ -255,8 +265,7 @@ function parseTest(
   fixtures: Array<string>,
 ): ParsedTest {
   const { reader } = ctx;
-  const fields = reader.expectShape(node, "a test", TEST);
-  const location = reader.locate(node);
+  const { fields, steps: stepFields, location } = readTest(reader, node);
 
   const modes = MODES.filter((mode) => fields[mode]);
   if (modes.length > 1) {
@@ -267,7 +276,7 @@ function parseTest(
   }
 
   const ids = new Set<string>();
-  const steps = fields.steps.map((step) => {
+  const steps = stepFields.map((step) => {
     const parsed = parseStep(ctx, step, ids);
     if (parsed.id === undefined) return parsed;
     if (ids.has(parsed.id)) {
@@ -290,6 +299,46 @@ function parseTest(
       : new Map(),
     steps,
   };
+}
+
+/**
+ * A test's own fields and its steps, either under `steps` or one step's keys
+ * inline. A step under `steps` stays a node, read when it's parsed.
+ */
+function readTest(
+  reader: TreeReader,
+  node: Node,
+): {
+  fields: Read<typeof TEST_FIELDS>;
+  steps: Array<Node | Read<typeof STEP>>;
+  location: Location;
+} {
+  const map = reader.expectMap(node, "a test");
+  const { entries, location } = map;
+  if (entries.has("steps")) {
+    const mixed = STEP_KEYS.find((key) => entries.has(key));
+    if (mixed !== undefined) {
+      reader.fail(
+        location,
+        `a test with steps doesn't take ${mixed}; put it in a step`,
+      );
+    }
+    const fields = reader.readShape(map, "a test", TEST);
+    return { fields, steps: fields.steps, location };
+  }
+
+  const id = entries.get("id");
+  if (id) {
+    reader.fail(
+      reader.locate(id),
+      "a one-step test doesn't take id; no later step can use it",
+    );
+  }
+  if (!STEP_KEYS.some((key) => entries.has(key))) {
+    reader.fail(location, "a test needs steps, or one step's keys inline");
+  }
+  const fields = reader.readShape(map, "a test", INLINE_TEST);
+  return { fields, steps: [fields], location };
 }
 
 /** Each override, parsed where only the fixtures above the one it replaces are in scope. */
@@ -316,9 +365,14 @@ function parseOverrides(
   return overrides;
 }
 
-function parseStep(ctx: ParseContext, node: Node, scope: Scope): ParsedStep {
-  const { reader } = ctx;
-  const fields = reader.expectShape(node, "a step", STEP);
+function parseStep(
+  ctx: ParseContext,
+  step: Node | Read<typeof STEP>,
+  scope: Scope,
+): ParsedStep {
+  const fields = isNode(step)
+    ? ctx.reader.expectShape(step, "a step", STEP)
+    : step;
   return {
     ...parseInput(ctx, fields, scope, "a step"),
     id: fields.id,

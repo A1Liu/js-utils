@@ -1,0 +1,23 @@
+defaults:
+  calls: { ../../cases.ts#add: { args: [1, 2] } }
+tests:
+  - name: threw
+    steps:
+      - { id: s, call: ../../cases.ts#fail, expect: { todo: true, equal: 1 } }
+      - &use { call: ../../cases.ts#id, args: [!from s] }
+  - name: returned
+    steps: [{ id: s, call: ../../cases.ts#add, expect: { todo: true, throws: true } }, *use]
+  - name: threw, expected to pass
+    steps: [{ id: s, call: ../../cases.ts#fail, expect: { todo: true, passes: true } }, *use]
+expect:
+  match:
+    threw: &threw
+      status: failed
+      error:
+        name: TypeError
+        message: "s has no output: it threw, and its expect is todo"
+        at: [from 7:54]
+    returned:
+      status: failed
+      error: { message: "s has no output: it didn't throw, and its expect is todo" }
+    threw, expected to pass: *threw

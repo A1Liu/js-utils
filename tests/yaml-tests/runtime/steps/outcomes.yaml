@@ -1,0 +1,27 @@
+tests:
+  - name: stops at the first failing step
+    steps:
+      - { call: ../../cases.ts#add, args: [1, 2], expect: { equal: 4 } }
+      - { call: ../../cases.ts#record, args: [second] }
+  - name: passes a step that returns
+    steps: [{ call: ../../cases.ts#add, args: [1, 2], expect: { passes: true } }]
+  - name: fails a step that throws
+    steps: [{ call: ../../cases.ts#fail, expect: { passes: true } }]
+expect:
+  equal:
+    stops at the first failing step:
+      status: failed
+      error:
+        name: AssertionError
+        message: expected 3 to deeply equal 4
+        at:
+          - expect 4:59
+    passes a step that returns:
+      status: passed
+    fails a step that throws:
+      status: failed
+      error:
+        name: Error
+        message: failed
+        at:
+          - step 9:13

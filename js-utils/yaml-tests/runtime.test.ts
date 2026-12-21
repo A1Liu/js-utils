@@ -150,19 +150,6 @@ tests: [{ name: t, steps: [{ call: ./m.ts#add, args: [1, 2] }] }]
     expect((error as Error).stack).toContain(at);
   });
 
-  it("stops at the first failing step", async () => {
-    const source = `
-tests:
-  - name: t
-    steps:
-      - { call: ./m.ts#add, args: [1, 2], expect: { equal: 4 } }
-      - { call: ./m.ts#record, args: [second] }
-`;
-
-    await expect(run(source)).rejects.toThrow("expected 3 to deeply equal 4");
-    expect(log).toEqual([]);
-  });
-
   it("fails on a path through nothing, at the reference", async () => {
     const source = `
 tests:
@@ -221,18 +208,5 @@ tests:
 `;
 
     await expect(run(source)).rejects.toThrow(message);
-  });
-
-  it("passes a step that returns, and fails one that throws", async () => {
-    const source = (call: string) => `
-tests:
-  - name: t
-    steps: [{ ${call}, expect: { passes: true } }]
-`;
-
-    await expect(
-      run(source("call: ./m.ts#add, args: [1, 2]")),
-    ).resolves.toBeUndefined();
-    await expect(run(source("call: ./m.ts#fail"))).rejects.toThrow("failed");
   });
 });

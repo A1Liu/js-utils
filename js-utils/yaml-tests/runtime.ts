@@ -161,7 +161,12 @@ async function prepare(
     return () => target(...args);
   }
   if (typeof (target as Partial<Step> | undefined)?.run === "function") {
-    return () => (target as Step).run(test, params);
+    const { params: schema } = target as Step;
+    if (!schema) return () => (target as Step).run(test, params);
+    const parsed = await at(file, "params", step.location, async () =>
+      schema.parse(params),
+    );
+    return () => (target as Step).run(test, parsed);
   }
   return fail(
     file,

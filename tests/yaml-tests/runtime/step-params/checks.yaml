@@ -1,0 +1,26 @@
+tests:
+  - name: an unknown param
+    steps: [{ call: ../../cases.ts#checked, params: { a: 1, b: 2 } }]
+  - name: a wrong param
+    steps: [{ call: ../../cases.ts#checked, params: { a: x } }]
+  - name: a missing param
+    steps: [{ call: ../../cases.ts#checked, params: {} }]
+  - name: even when the step expects a throw
+    steps:
+      - call: ../../cases.ts#checked
+        params: { a: x }
+        expect: { throws: true }
+expect:
+  match:
+    an unknown param:
+      status: failed
+      error: { name: ZodError, at: [params 3:13] }
+    a wrong param:
+      status: failed
+      error: { name: ZodError, at: [params 5:13] }
+    a missing param:
+      status: failed
+      error: { name: ZodError, at: [params 7:13] }
+    even when the step expects a throw:
+      status: failed
+      error: { name: ZodError, at: [params 10:9] }

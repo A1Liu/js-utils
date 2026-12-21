@@ -1,0 +1,11 @@
+defaults:
+  calls:
+    ../../cases.ts#checked: { params: { a: x } }
+tests:
+  - name: fails a wrong default at the step
+    steps: [{ call: ../../cases.ts#checked }]
+expect:
+  match:
+    fails a wrong default at the step:
+      status: failed
+      error: { name: ZodError, at: [params 6:13] }

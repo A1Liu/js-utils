@@ -1,0 +1,15 @@
+fixtures:
+  good: !call { call: ../../cases.ts#open, args: [good] }
+  bad: !call { call: ../../cases.ts#open, args: [bad] }
+tests:
+  - name: t
+    steps: [{ call: ../../cases.ts#id, args: [[!from good, !from bad]] }]
+expect:
+  equal:
+    t:
+      status: failed
+      error:
+        name: Error
+        message: cleanup failed
+      log:
+        - dispose good

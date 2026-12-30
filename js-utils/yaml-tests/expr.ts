@@ -1,4 +1,3 @@
-import { difference } from "es-toolkit";
 import { isMap, isScalar, isSeq, type Node } from "yaml";
 import { z } from "zod";
 import {
@@ -35,21 +34,6 @@ export interface ExprArray {
   location: Location;
 }
 
-export class Scope {
-  /** Each name `!from` refers to, and where it first does. */
-  readonly usedNames: Map<string, Location> = new Map();
-  readonly fixtureNames: Set<string> = new Set();
-
-  constructor(
-    readonly allowedNames: Set<string>,
-    readonly parentScope?: Scope | undefined,
-  ) {}
-
-  child() {
-    return new Scope(new Set(this.allowedNames), this);
-  }
-}
-
 /**
  * What a step calls, and with what: `args: x` is `params: { args: x }`. The
  * runtime merges each into the defaults. A step with `value` returns it, and
@@ -59,8 +43,6 @@ export interface ParsedInput {
   call?: ModuleRef;
   params?: Expr;
   value?: Expr;
-  /** The fixtures and steps it refers to itself. */
-  uses: Array<string>;
   location: Location;
 }
 
@@ -99,7 +81,6 @@ export function parseFixture(
   ctx: ParseContext,
   name: string,
   definition: Node,
-  scope: Scope,
 ): ParsedInput {
   const what = `fixture ${name}`;
   const { node, location } = ctx.reader.resolve(definition);
@@ -107,44 +88,29 @@ export function parseFixture(
     ctx.reader.fail(location, `expected step, got something else instead`);
   }
   const fields = ctx.reader.expectShape(definition, what, Fixture);
-  const input = parseInput(ctx, fields, scope, what);
+  const input = parseInput(ctx, fields, what);
   if (!input.call && !input.value) {
     ctx.reader.fail(input.location, `${what} needs call or value`);
   }
-  checkNames(ctx, scope);
   return input;
 }
 
-/** Fails at the first name used in `scope` that isn't allowed there. */
-export function checkNames(
-  { reader }: ParseContext,
-  { usedNames, allowedNames }: Scope,
-): void {
-  const [unknown] = difference([...usedNames.keys()], [...allowedNames]);
-  if (unknown !== undefined) {
-    reader.fail(
-      usedNames.get(unknown)!,
-      `no earlier step or fixture has id ${unknown}`,
-    );
-  }
-}
-
 /** An expression located where `node` is, even when it's an alias. */
-export function parseExpr(ctx: ParseContext, node: Node, scope: Scope): Expr {
+export function parseExpr(ctx: ParseContext, node: Node): Expr {
   const { reader } = ctx;
   const { node: target, location } = reader.unalias(node);
 
-  if (target.tag === FROM) return parseFrom(ctx, target, location, scope);
+  if (target.tag === FROM) return parseFrom(ctx, target, location);
   if (isMap(target)) {
     const entries = new Map<string, Expr>();
     for (const [key, value] of reader.entriesOf(target)) {
-      entries.set(key, parseExpr(ctx, value, scope));
+      entries.set(key, parseExpr(ctx, value));
     }
     return { kind: "map", entries, location };
   }
   if (isSeq(target)) {
     const items = target.items.map((item) =>
-      parseExpr(ctx, reader.child(item, target), scope),
+      parseExpr(ctx, reader.child(item, target)),
     );
     return { kind: "array", items, location };
   }
@@ -156,7 +122,6 @@ export function parseExpr(ctx: ParseContext, node: Node, scope: Scope): Expr {
 export function parseInput(
   ctx: ParseContext,
   fields: Read<typeof StepInput>,
-  scope: Scope,
   what: string,
 ): ParsedInput {
   const location = fields[LOCATION];
@@ -170,14 +135,13 @@ export function parseInput(
     if (other)
       ctx.reader.fail(location, `${what} sets both value and ${other}`);
   }
-  const value = fields.value && parseExpr(ctx, fields.value, scope);
-  const params = parseParams(ctx, fields, scope);
+  const value = fields.value && parseExpr(ctx, fields.value);
+  const params = parseParams(ctx, fields);
 
   return {
     call: fields.call === undefined ? undefined : ctx.ref(fields.call),
     params,
     ...(value && { value }),
-    uses: [...scope.usedNames.keys()],
     location,
   };
 }
@@ -185,12 +149,11 @@ export function parseInput(
 function parseParams(
   ctx: ParseContext,
   fields: Read<typeof Input>,
-  scope: Scope,
 ): Expr | undefined {
   if (!fields.args) {
-    return fields.params && parseExpr(ctx, fields.params, scope);
+    return fields.params && parseExpr(ctx, fields.params);
   }
-  const args = parseExpr(ctx, fields.args, scope);
+  const args = parseExpr(ctx, fields.args);
   const entries = new Map([["args", args]]);
   return { kind: "map", entries, location: args.location };
 }
@@ -199,7 +162,6 @@ function parseFrom(
   ctx: ParseContext,
   node: Node,
   location: Location,
-  scope: Scope,
 ): ExprFrom {
   const { reader } = ctx;
   if (!isScalar(node) || typeof node.value !== "string" || !node.value) {
@@ -207,6 +169,5 @@ function parseFrom(
   }
 
   const [id, ...path] = node.value.split(".");
-  if (!scope.usedNames.has(id)) scope.usedNames.set(id, location);
   return { kind: "from", id, path, location };
 }

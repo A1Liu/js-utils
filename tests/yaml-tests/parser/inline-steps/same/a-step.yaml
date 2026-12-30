@@ -23,7 +23,6 @@ expect:
       overrides:
         big:
           value: { kind: value, value: 2000, location: true }
-          uses: []
           location: true
       steps:
         - call: { module: ./m.ts, export: add, properties: [] }
@@ -37,7 +36,6 @@ expect:
                   - { kind: from, id: big, path: [], location: true }
                 location: true
             location: true
-          uses: [big]
           location: true
           expect:
             equal: { kind: value, value: 2001, location: true }

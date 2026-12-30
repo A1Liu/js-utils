@@ -1,3 +1,0 @@
-fixtures: { a: { value: { b: !from b } }, b: { value: 1 } }
-tests: [{ name: t, steps: [{ call: ./m.ts }] }]
-expect: { throws: true }

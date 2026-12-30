@@ -1,2 +1,0 @@
-tests: [{ name: t, steps: [{ call: ./m.ts, args: [!from s] }, { id: s, call: ./m.ts }] }]
-expect: { throws: true }

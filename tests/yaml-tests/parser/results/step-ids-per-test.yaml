@@ -6,5 +6,5 @@ tests:
 expect:
   match:
     tests:
-      - steps: [{ id: s, uses: [] }, { uses: [s] }]
+      - steps: [{ id: s }, {}]
       - steps: [{ id: s }]

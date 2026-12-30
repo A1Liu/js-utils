@@ -13,7 +13,6 @@ expect:
           kind: map
           entries: { a: { kind: value, value: 1, location: true } }
           location: true
-        uses: []
         location: true
         expect: { throws: { message: boom }, todo: true, location: true }
   - { at: tests.1.steps, equal: *steps }

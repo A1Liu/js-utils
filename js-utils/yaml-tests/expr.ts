@@ -34,6 +34,20 @@ export interface ExprArray {
   location: Location;
 }
 
+export class Scope {
+  readonly usedNames: Set<string> = new Set();
+  readonly fixtureNames: Set<string> = new Set();
+
+  constructor(
+    readonly allowedNames: Set<string>,
+    readonly parentScope?: Scope | undefined,
+  ) {}
+
+  child() {
+    return new Scope(new Set(this.allowedNames), this);
+  }
+}
+
 /**
  * What a step calls, and with what: `args: x` is `params: { args: x }`. The
  * runtime merges each into the defaults. A step with `value` returns it, and
@@ -58,24 +72,10 @@ export interface ExprFrom {
 
 export type Expr = ExprValue | ExprMap | ExprArray | ExprFrom;
 
-/**
- * Where an expression is: in `fixtures`, `defaults.tests`, `defaults.calls`,
- * or in a step after the steps with these ids.
- */
-export type Scope = "fixtures" | "defaults" | "calls" | ReadonlySet<string>;
-
 /** What parsing shares: the document's reader and where module refs go. */
 export interface ParseContext {
   reader: TreeReader;
-  /**
-   * Parses `path#export.property...` and records the module for the plugin to
-   * import.
-   */
   ref(text: string): ModuleRef;
-  /** The fixtures `!from` can refer to here. */
-  fixtures: ReadonlySet<string>;
-  /** Where `!from` records the fixtures it refers to. */
-  used: Set<string>;
 }
 
 /** A step id or fixture name. */
@@ -92,39 +92,20 @@ export const StepInput = Input.extend({ value: z.unknown().optional() });
 
 const Fixture = StepInput.strict();
 
-/**
- * The fixtures, each a step run once per test when the test first needs it,
- * and parsed where only the ones above it are in scope.
- */
-export function parseFixtures(
-  ctx: ParseContext,
-  definitions: Map<string, Node>,
-): Map<string, ParsedInput> {
-  const fixtures = new Map<string, ParsedInput>();
-  for (const [name, definition] of definitions) {
-    ctx.fixtures = new Set(fixtures.keys());
-    fixtures.set(name, parseFixture(ctx, name, definition));
-  }
-  ctx.fixtures = new Set(fixtures.keys());
-  return fixtures;
-}
-
 /** Fixture `name`'s step, which needs a call or a value. */
 export function parseFixture(
   ctx: ParseContext,
   name: string,
   definition: Node,
+  scope: Scope,
 ): ParsedInput {
   const what = `fixture ${name}`;
   const { node, location } = ctx.reader.resolve(definition);
   if (!isMap(node)) {
-    ctx.reader.fail(
-      location,
-      `${what} is a step; for a plain value, use { value: ... }`,
-    );
+    ctx.reader.fail(location, `expected step, got something else instead`);
   }
   const fields = ctx.reader.expectShape(definition, what, Fixture);
-  const input = parseInput(ctx, fields, "fixtures", what);
+  const input = parseInput(ctx, fields, scope, what);
   if (!input.call && !input.value) {
     ctx.reader.fail(input.location, `${what} needs call or value`);
   }
@@ -172,15 +153,14 @@ export function parseInput(
     if (other)
       ctx.reader.fail(location, `${what} sets both value and ${other}`);
   }
-  const [{ params, value }, uses] = collecting(ctx, () => ({
-    value: fields.value && parseExpr(ctx, fields.value, scope),
-    params: parseParams(ctx, fields, scope),
-  }));
+  const value = fields.value && parseExpr(ctx, fields.value, scope);
+  const params = parseParams(ctx, fields, scope);
+
   return {
     call: fields.call === undefined ? undefined : ctx.ref(fields.call),
     params,
     ...(value && { value }),
-    uses,
+    uses: [...scope.usedNames],
     location,
   };
 }
@@ -198,22 +178,6 @@ function parseParams(
   return { kind: "map", entries, location: args.location };
 }
 
-/** `parse`'s result, and the fixtures it refers to. */
-export function collecting<T>(
-  ctx: ParseContext,
-  parse: () => T,
-): [T, Array<string>] {
-  const outer = ctx.used;
-  const used = new Set<string>();
-  ctx.used = used;
-  try {
-    return [parse(), [...used]];
-  } finally {
-    for (const id of used) outer.add(id);
-    ctx.used = outer;
-  }
-}
-
 function parseFrom(
   ctx: ParseContext,
   node: Node,
@@ -224,20 +188,11 @@ function parseFrom(
   if (!isScalar(node) || typeof node.value !== "string" || !node.value) {
     return reader.fail(location, `${FROM} takes a step id or fixture name`);
   }
+
   const [id, ...path] = node.value.split(".");
-  if (typeof scope !== "string" && scope.has(id)) {
+  if (scope.allowedNames.has(id)) {
     return { kind: "from", id, path, location };
   }
-  if (ctx.fixtures.has(id)) {
-    ctx.used.add(id);
-    return { kind: "from", id, path, location };
-  }
-  return reader.fail(
-    location,
-    scope === "fixtures"
-      ? `no fixture above has name ${id}`
-      : typeof scope === "string"
-        ? `no fixture has name ${id}`
-        : `no earlier step or fixture has id ${id}`,
-  );
+
+  return reader.fail(location, `no earlier step or fixture has id ${id}`);
 }

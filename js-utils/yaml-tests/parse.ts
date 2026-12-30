@@ -12,13 +12,12 @@ import {
   Input,
   parseExpr,
   parseFixture,
-  parseFixtures,
   parseInput,
+  Scope,
   type Expr,
   type ModuleRef,
   type ParseContext,
   type ParsedInput,
-  type Scope,
 } from "./expr.js";
 import {
   FROM,
@@ -55,8 +54,6 @@ export type ExpectedThrow = true | false | { message?: string; name?: string };
 export interface ParsedTest {
   name: string;
   mode: "run" | "skip" | "only";
-  env: Record<string, string | null>;
-  /** Fixture steps this test runs instead of the file's. */
   overrides: Map<string, ParsedInput>;
   steps: Array<ParsedStep>;
   location: Location;
@@ -72,13 +69,13 @@ export interface ParsedDefaults {
 }
 
 export interface ParsedFile {
-  /** Steps in the file's order, so each can use the ones above it. */
-  fixtures: Map<string, ParsedInput>;
-  defaults: ParsedDefaults;
-  tests: Array<ParsedTest>;
-  /** Whether the file's tests run at the same time. */
   concurrent: boolean;
-  /** Every module the file references, in first-use order. */
+
+  fixtures: Map<string, ParsedInput>;
+  env: Record<string, string | undefined>;
+  defaults: ParsedDefaults;
+
+  tests: Array<ParsedTest>;
   modules: Array<string>;
 }
 
@@ -126,7 +123,6 @@ const FileSchema = z.object({
 
 const TestFields = z.object({
   name: z.string().min(1),
-  env: EnvSchema.optional(),
   overrides: z.record(z.unknown()).optional(),
   mode: z.enum(["skip", "only", "run"]).default("run"),
 });
@@ -182,20 +178,24 @@ export function parseYamlTests(source: string, file: string): ParsedFile {
       modules.add(parsed.module);
       return parsed;
     },
-    fixtures: new Set(),
-    used: new Set(),
   };
 
-  const fixtures = root.fixtures
-    ? parseFixtures(ctx, root.fixtures)
-    : new Map<string, ParsedInput>();
+  const scope = new Scope(new Set());
+
+  const fixtures = parseFixtures(ctx, scope, root.fixtures ?? new Map());
+
+  for (const key of fixtures.keys()) {
+    scope.fixtureNames.add(key);
+  }
+
   const defaults = parseDefaults(
     ctx,
     root.defaults ?? { [LOCATION]: root[LOCATION] },
   );
+
   const env = parseEnv(root.env);
   const names = [...fixtures.keys()];
-  const parsed = root.tests.map((test) => parseTest(ctx, test, env, names));
+  const parsed = root.tests.map((test) => parseTest(ctx, test, scope));
 
   // A fixture, or a test's override of one, only uses the fixtures above it,
   // so none waits on itself.
@@ -229,28 +229,34 @@ export function parseYamlTests(source: string, file: string): ParsedFile {
     if (!called.has(key)) reader.fail(location, `no step calls ${key}`);
   }
 
-  // `process.env` is one for every test, so tests that run at once can't each
-  // have their own.
   const concurrent = root.concurrent ?? false;
-  const withEnv = parsed.find(({ env }) => Object.keys(env).length > 0);
-  const envNode =
-    isMap(doc.contents) && Object.keys(env).length > 0
-      ? (doc.contents.get("env", true) as Node | undefined)
-      : undefined;
-  if (concurrent && withEnv) {
-    reader.fail(
-      envNode ? reader.locate(envNode) : withEnv.location,
-      "a concurrent file's tests can't set env",
-    );
-  }
 
   return {
     fixtures,
     defaults,
+    env,
     tests: parsed,
     concurrent,
     modules: [...modules],
   };
+}
+
+/**
+ * The fixtures, each a step run once per test when the test first needs it,
+ * and parsed where only the ones above it are in scope.
+ */
+export function parseFixtures(
+  ctx: ParseContext,
+  scope: Scope,
+  definitions: Map<string, Node>,
+): Map<string, ParsedInput> {
+  const fixtures = new Map<string, ParsedInput>();
+  for (const [name, definition] of definitions) {
+    fixtures.set(name, parseFixture(ctx, name, definition, scope.child()));
+    scope.allowedNames.add(name);
+  }
+
+  return fixtures;
 }
 
 function parseDefaults(
@@ -263,34 +269,34 @@ function parseDefaults(
     if (calls.has(key)) {
       ctx.reader.fail(input[LOCATION], `two defaults for ${key}`);
     }
-    calls.set(key, parseInput(ctx, input, "calls", `the defaults for ${text}`));
+    calls.set(
+      key,
+      parseInput(ctx, input, new Scope(new Set()), `the defaults for ${text}`),
+    );
   }
   const tests = defaults.tests
-    ? parseInput(ctx, defaults.tests, "defaults", "defaults.tests")
+    ? parseInput(ctx, defaults.tests, new Scope(new Set()), "defaults.tests")
     : { location: defaults[LOCATION], uses: [] };
   return { tests, calls };
 }
 
-function parseTest(
-  ctx: ParseContext,
-  node: Node,
-  fileEnv: Record<string, string | null>,
-  fixtures: Array<string>,
-): ParsedTest {
+function parseTest(ctx: ParseContext, node: Node, scope: Scope): ParsedTest {
   const { reader } = ctx;
   const { fields, steps: stepFields, location } = readTest(reader, node);
 
-  const ids = new Set<string>();
   const steps = stepFields.map((step) => {
-    const parsed = parseStep(ctx, step, ids);
+    const parsed = parseStep(ctx, step, scope.child());
     if (parsed.id === undefined) return parsed;
-    if (ids.has(parsed.id)) {
-      reader.fail(parsed.location, `two steps have id ${parsed.id}`);
-    }
-    if (ctx.fixtures.has(parsed.id)) {
+
+    if (scope.fixtureNames.has(parsed.id)) {
       reader.fail(parsed.location, `a fixture has name ${parsed.id} too`);
     }
-    ids.add(parsed.id);
+
+    if (scope.allowedNames.has(parsed.id)) {
+      reader.fail(parsed.location, `two steps have id ${parsed.id}`);
+    }
+
+    scope.allowedNames.add(parsed.id);
     return parsed;
   });
 
@@ -298,9 +304,8 @@ function parseTest(
     name: fields.name,
     location,
     mode: fields.mode,
-    env: { ...fileEnv, ...parseEnv(fields.env) },
     overrides: fields.overrides
-      ? parseOverrides(ctx, fields.overrides, fixtures)
+      ? parseOverrides(ctx, scope, fields.overrides)
       : new Map(),
     steps,
   };
@@ -350,23 +355,17 @@ function readTest(
 /** Each override's step, parsed where only the fixtures above the one it replaces are in scope. */
 function parseOverrides(
   ctx: ParseContext,
+  scope: Scope,
   values: Map<string, Node>,
-  fixtures: Array<string>,
 ): Map<string, ParsedInput> {
   const { reader } = ctx;
-  const all = ctx.fixtures;
   const overrides = new Map<string, ParsedInput>();
   for (const [name, value] of values) {
-    const index = fixtures.indexOf(name);
-    if (index < 0) {
+    if (!scope.fixtureNames.has(name)) {
       reader.fail(reader.locate(value), `no fixture has name ${name}`);
     }
-    ctx.fixtures = new Set(fixtures.slice(0, index));
-    try {
-      overrides.set(name, parseFixture(ctx, name, value));
-    } finally {
-      ctx.fixtures = all;
-    }
+
+    overrides.set(name, parseFixture(ctx, name, value, scope.child()));
   }
   return overrides;
 }
@@ -379,23 +378,6 @@ function parseStep(
   const fields: Read<typeof StepSchema> = isNode(step)
     ? ctx.reader.expectShape(step, "a step", StepSchema.strict())
     : ctx.reader.readShape(step, "a test", StepSchema);
-
-  const loc = fields[LOCATION];
-  if (fields.args && fields.params) {
-    ctx.reader.fail(loc, `args and params can't be set at the same time`);
-  }
-
-  if (fields.value) {
-    const other = (["call", "args", "params"] as const).find(
-      (key) => fields[key] !== undefined,
-    );
-    if (other)
-      ctx.reader.fail(loc, `value doesn't work with args, call, or params`);
-  }
-  const [{ params, value }, uses] = collecting(ctx, () => ({
-    value: fields.value && parseExpr(ctx, fields.value, scope),
-    params: parseParams(ctx, fields, scope),
-  }));
 
   return {
     ...parseInput(ctx, fields, scope, "a step"),
@@ -446,11 +428,11 @@ function parseTodo(ctx: ParseContext, node: Node): Location | undefined {
 
 function parseEnv(
   values: Map<string, string | null> = new Map(),
-): Record<string, string | null> {
-  const result: Record<string, string | null> = {};
+): Record<string, string | undefined> {
+  const result: Record<string, string | undefined> = {};
   for (const [key, value] of values) {
     Object.defineProperty(result, key, {
-      value,
+      value: value ?? undefined,
       enumerable: true,
       writable: true,
     });

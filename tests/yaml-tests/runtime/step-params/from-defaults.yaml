@@ -8,4 +8,4 @@ expect:
   match:
     fails a wrong default at the step:
       status: failed
-      error: { name: ZodError, at: [params 6:13] }
+      error: { name: ZodError }

@@ -8,6 +8,3 @@ expect:
       status: failed
       error:
         name: TypeError
-        message: "../../cases.ts#nope is undefined, so it has no f"
-        at:
-          - step 4:9

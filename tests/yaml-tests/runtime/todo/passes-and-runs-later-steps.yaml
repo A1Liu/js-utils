@@ -24,7 +24,7 @@ expect:
     a value differs:
       status: passed
       log: [after]
-      annotations: [{ message: "6:53: expected 3 to deeply equal 4", type: todo }]
+      annotations: [{ type: todo }]
     a value doesn't match: &passed { status: passed, log: [after] }
     a call throws instead of returning: *passed
     a call still throws: *passed

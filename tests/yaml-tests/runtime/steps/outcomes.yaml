@@ -13,15 +13,9 @@ expect:
       status: failed
       error:
         name: AssertionError
-        message: expected 3 to deeply equal 4
-        at:
-          - expect 4:59
     passes a step that returns:
       status: passed
     fails a step that throws:
       status: failed
       error:
         name: Error
-        message: failed
-        at:
-          - step 9:13

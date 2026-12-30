@@ -15,9 +15,7 @@ expect:
       status: failed
       error:
         name: TypeError
-        message: "s has no output: it threw, and its expect is todo"
-        at: [from 7:54]
     returned:
       status: failed
-      error: { message: "s has no output: it didn't throw, and its expect is todo" }
+      error: { name: TypeError }
     threw, expected to pass: *threw

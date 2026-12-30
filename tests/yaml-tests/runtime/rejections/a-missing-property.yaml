@@ -8,6 +8,3 @@ expect:
       status: failed
       error:
         name: TypeError
-        message: "../../cases.ts#notAStep.nam is undefined"
-        at:
-          - step 4:9

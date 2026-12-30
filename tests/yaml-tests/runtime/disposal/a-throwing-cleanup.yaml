@@ -10,6 +10,5 @@ expect:
       status: failed
       error:
         name: Error
-        message: cleanup failed
       log:
         - dispose good

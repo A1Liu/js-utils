@@ -2,17 +2,15 @@ fixtures:
   big: { value: 1000 }
 tests:
   - name: a
-    env: { A: a }
     overrides: { big: { value: 2000 } }
-    skip: true
+    mode: skip
     steps:
       - call: ./m.ts#add
         args: [1, !from big]
         expect: { equal: 2001 }
   - name: a
-    env: { A: a }
     overrides: { big: { value: 2000 } }
-    skip: true
+    mode: skip
     call: ./m.ts#add
     args: [1, !from big]
     expect: { equal: 2001 }
@@ -22,7 +20,6 @@ expect:
       name: a
       location: true
       mode: skip
-      env: { A: a }
       overrides:
         big:
           value: { kind: value, value: 2000, location: true }

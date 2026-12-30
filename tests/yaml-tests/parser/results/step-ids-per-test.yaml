@@ -1,0 +1,10 @@
+tests:
+  - name: t
+    steps: [{ id: s, call: ./m.ts }, { call: ./m.ts, args: [!from s] }]
+  - name: u
+    steps: [{ id: s, call: ./m.ts }]
+expect:
+  match:
+    tests:
+      - steps: [{ id: s, uses: [] }, { uses: [s] }]
+      - steps: [{ id: s }]

@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { inspect } from "node:util";
 import { isPlainObject, mergeWith, sortBy } from "es-toolkit";
 import stringify from "fast-json-stable-stringify";
-import { test, type TestContext } from "vitest";
+import { beforeAll, test, type TestContext } from "vitest";
 import type { Expr, ModuleRef } from "./expr.js";
 import {
   parseYamlTests,
@@ -29,6 +29,7 @@ type Checks = Array<[(typeof CHECKS)[number], unknown]>;
 
 export function defineYamlTests(file: string, modules: Modules): void {
   const parsed = parseYamlTests(readFileSync(file, "utf8"), file);
+  if (parsed.concurrent) beforeAll(() => applyEnv(parsed.env));
   for (const spec of parsed.tests) {
     const options = {
       concurrent: parsed.concurrent,
@@ -52,13 +53,14 @@ export async function runTest(
     fixtures,
     defaults,
     concurrent,
-  }: Pick<ParsedFile, "fixtures" | "defaults" | "concurrent">,
+    env: fileEnv,
+  }: Pick<ParsedFile, "fixtures" | "defaults" | "concurrent" | "env">,
   modules: Modules,
   test: TestContext,
 ): Promise<void> {
-  // Tests that run at once don't set env, and restoring one's snapshot would
-  // undo what the others write.
-  const restoreEnv = concurrent ? () => {} : applyEnv(spec.env);
+  // Tests that run at once share the env set for the whole file: restoring
+  // one's snapshot would undo what the others write.
+  const restoreEnv = concurrent ? () => {} : applyEnv(fileEnv);
   const disposals = new Map<unknown, () => unknown>();
   const disposeLater: DisposeLater = (value) => {
     const dispose = disposerOf(value);
@@ -86,9 +88,9 @@ export async function runTest(
   // A fixture gets its call's defaults, but not `defaults.tests`, so
   // `tests: { params: { db: !from db } }` can't hand `db` to itself.
   const testFixtures = new Map([...fixtures, ...spec.overrides]);
-  const env = environment(file, (name) =>
+  const env = environment(file, testFixtures, (name, fixture) =>
     execute(
-      { ...testFixtures.get(name)!, id: name },
+      { ...fixture, id: name },
       { uses: [], location: defaults.tests.location },
     ),
   );
@@ -323,8 +325,11 @@ export interface Env {
   file: string;
   /** Each earlier step's output, by id. */
   outputs: Map<string, unknown>;
-  /** A fixture's output, from its step's first run in the test. */
-  fixture(name: string): Promise<unknown>;
+  /**
+   * A fixture's output, from its step's first run in the test, or undefined
+   * if there's no such fixture.
+   */
+  fixture(name: string): Promise<unknown> | undefined;
 }
 
 /**
@@ -350,9 +355,14 @@ export async function evaluate(expr: Expr, env: Env): Promise<unknown> {
       return items;
     }
     case "from": {
-      let value = env.outputs.has(expr.id)
-        ? env.outputs.get(expr.id)
-        : await env.fixture(expr.id);
+      const fixture = env.outputs.has(expr.id)
+        ? undefined
+        : env.fixture(expr.id);
+      if (!fixture && !env.outputs.has(expr.id)) {
+        const message = `no earlier step or fixture has id ${expr.id}`;
+        return fail(env.file, "from", expr.location, message);
+      }
+      let value = fixture ? await fixture : env.outputs.get(expr.id);
       if (value instanceof NoOutput) {
         const message = `${expr.id} has no output: ${value.reason}, and its expect is todo`;
         return at(env.file, "from", expr.location, async () => {
@@ -376,16 +386,19 @@ export async function evaluate(expr: Expr, env: Env): Promise<unknown> {
 /** Runs each fixture's step once for this test, the first time it's needed. */
 function environment(
   file: string,
-  run: (name: string) => Promise<unknown>,
+  fixtures: Map<string, ParsedInput>,
+  run: (name: string, fixture: ParsedInput) => Promise<unknown>,
 ): Env {
   const values = new Map<string, Promise<unknown>>();
   return {
     file,
     outputs: new Map(),
     fixture: (name) => {
+      const fixture = fixtures.get(name);
+      if (!fixture) return undefined;
       let value = values.get(name);
       if (!value) {
-        value = run(name);
+        value = run(name, fixture);
         values.set(name, value);
       }
       return value;
@@ -451,10 +464,10 @@ async function at<T>(
 }
 
 /** Restores the whole env, so writes a step makes are undone too. */
-function applyEnv(env: Record<string, string | null>): () => void {
+function applyEnv(env: ParsedFile["env"]): () => void {
   const snapshot = { ...process.env };
   for (const [key, value] of Object.entries(env)) {
-    if (value === null) delete process.env[key];
+    if (value === undefined) delete process.env[key];
     else process.env[key] = value;
   }
   return () => {

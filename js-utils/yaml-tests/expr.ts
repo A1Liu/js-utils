@@ -1,3 +1,4 @@
+import { difference } from "es-toolkit";
 import { isMap, isScalar, isSeq, type Node } from "yaml";
 import { z } from "zod";
 import {
@@ -35,7 +36,8 @@ export interface ExprArray {
 }
 
 export class Scope {
-  readonly usedNames: Set<string> = new Set();
+  /** Each name `!from` refers to, and where it first does. */
+  readonly usedNames: Map<string, Location> = new Map();
   readonly fixtureNames: Set<string> = new Set();
 
   constructor(
@@ -57,7 +59,7 @@ export interface ParsedInput {
   call?: ModuleRef;
   params?: Expr;
   value?: Expr;
-  /** The fixtures it refers to itself. */
+  /** The fixtures and steps it refers to itself. */
   uses: Array<string>;
   location: Location;
 }
@@ -109,7 +111,22 @@ export function parseFixture(
   if (!input.call && !input.value) {
     ctx.reader.fail(input.location, `${what} needs call or value`);
   }
+  checkNames(ctx, scope);
   return input;
+}
+
+/** Fails at the first name used in `scope` that isn't allowed there. */
+export function checkNames(
+  { reader }: ParseContext,
+  { usedNames, allowedNames }: Scope,
+): void {
+  const [unknown] = difference([...usedNames.keys()], [...allowedNames]);
+  if (unknown !== undefined) {
+    reader.fail(
+      usedNames.get(unknown)!,
+      `no earlier step or fixture has id ${unknown}`,
+    );
+  }
 }
 
 /** An expression located where `node` is, even when it's an alias. */
@@ -160,7 +177,7 @@ export function parseInput(
     call: fields.call === undefined ? undefined : ctx.ref(fields.call),
     params,
     ...(value && { value }),
-    uses: [...scope.usedNames],
+    uses: [...scope.usedNames.keys()],
     location,
   };
 }
@@ -190,9 +207,6 @@ function parseFrom(
   }
 
   const [id, ...path] = node.value.split(".");
-  if (scope.allowedNames.has(id)) {
-    return { kind: "from", id, path, location };
-  }
-
-  return reader.fail(location, `no earlier step or fixture has id ${id}`);
+  if (!scope.usedNames.has(id)) scope.usedNames.set(id, location);
+  return { kind: "from", id, path, location };
 }

@@ -8,6 +8,7 @@ import {
 } from "yaml";
 import { z } from "zod";
 import {
+  checkNames,
   ID,
   Input,
   parseExpr,
@@ -131,6 +132,11 @@ const TestSchema = TestFields.extend({
   steps: z.array(z.unknown()).nonempty(),
 }).strict();
 
+/** A one-step test, with the step's keys beside the test's. */
+const InlineTestSchema = TestFields.extend(
+  StepSchema.omit({ id: true }).shape,
+).strict();
+
 const STEP_KEYS = Object.keys(StepSchema.shape);
 const EXPECTATIONS = ["equal", "match", "arrayEqualsUnordered", "throws"];
 const THROWS = z
@@ -190,6 +196,7 @@ export function parseYamlTests(source: string, file: string): ParsedFile {
 
   const defaults = parseDefaults(
     ctx,
+    scope,
     root.defaults ?? { [LOCATION]: root[LOCATION] },
   );
 
@@ -217,7 +224,9 @@ export function parseYamlTests(source: string, file: string): ParsedFile {
   }
 
   const testCalls = parsed.flatMap(({ steps }) =>
-    steps.map(({ call }) => call ?? defaults.tests.call),
+    steps.map(({ call, value }) =>
+      value ? undefined : (call ?? defaults.tests.call),
+    ),
   );
   const fixtureCalls = definitions.map(([, { call }]) => call);
   const called = new Set(
@@ -259,8 +268,13 @@ export function parseFixtures(
   return fixtures;
 }
 
+/**
+ * Names aren't checked here: whether a step has one depends on the test, so
+ * the runtime fails where one is missing.
+ */
 function parseDefaults(
   ctx: ParseContext,
+  scope: Scope,
   defaults: Read<typeof DefaultsSchema>,
 ): ParsedDefaults {
   const calls = new Map<string, ParsedInput>();
@@ -271,11 +285,11 @@ function parseDefaults(
     }
     calls.set(
       key,
-      parseInput(ctx, input, new Scope(new Set()), `the defaults for ${text}`),
+      parseInput(ctx, input, scope.child(), `the defaults for ${text}`),
     );
   }
   const tests = defaults.tests
-    ? parseInput(ctx, defaults.tests, new Scope(new Set()), "defaults.tests")
+    ? parseInput(ctx, defaults.tests, scope.child(), "defaults.tests")
     : { location: defaults[LOCATION], uses: [] };
   return { tests, calls };
 }
@@ -284,19 +298,20 @@ function parseTest(ctx: ParseContext, node: Node, scope: Scope): ParsedTest {
   const { reader } = ctx;
   const { fields, steps: stepFields, location } = readTest(reader, node);
 
+  const testScope = scope.child();
   const steps = stepFields.map((step) => {
-    const parsed = parseStep(ctx, step, scope.child());
+    const parsed = parseStep(ctx, step, testScope.child());
     if (parsed.id === undefined) return parsed;
 
     if (scope.fixtureNames.has(parsed.id)) {
       reader.fail(parsed.location, `a fixture has name ${parsed.id} too`);
     }
 
-    if (scope.allowedNames.has(parsed.id)) {
+    if (testScope.allowedNames.has(parsed.id)) {
       reader.fail(parsed.location, `two steps have id ${parsed.id}`);
     }
 
-    scope.allowedNames.add(parsed.id);
+    testScope.allowedNames.add(parsed.id);
     return parsed;
   });
 
@@ -359,13 +374,18 @@ function parseOverrides(
   values: Map<string, Node>,
 ): Map<string, ParsedInput> {
   const { reader } = ctx;
+  const names = [...scope.fixtureNames];
   const overrides = new Map<string, ParsedInput>();
   for (const [name, value] of values) {
     if (!scope.fixtureNames.has(name)) {
       reader.fail(reader.locate(value), `no fixture has name ${name}`);
     }
 
-    overrides.set(name, parseFixture(ctx, name, value, scope.child()));
+    const above = new Set(names.slice(0, names.indexOf(name)));
+    overrides.set(
+      name,
+      parseFixture(ctx, name, value, new Scope(above, scope)),
+    );
   }
   return overrides;
 }
@@ -377,13 +397,15 @@ function parseStep(
 ): ParsedStep {
   const fields: Read<typeof StepSchema> = isNode(step)
     ? ctx.reader.expectShape(step, "a step", StepSchema.strict())
-    : ctx.reader.readShape(step, "a test", StepSchema);
+    : ctx.reader.readShape(step, "a test", InlineTestSchema);
 
-  return {
+  const parsed = {
     ...parseInput(ctx, fields, scope, "a step"),
     id: fields.id,
     expect: fields.expect && parseExpect(ctx, fields.expect, scope),
   };
+  checkNames(ctx, scope);
+  return parsed;
 }
 
 function parseExpect(

@@ -10,7 +10,7 @@
 //
 //   expect:
 //     - match: { modules: [./m.ts] }
-//     - { at: tests.0.env, equal: { A: a } }
+//     - { at: env, equal: { A: a } }
 //
 // Results leave out undefined fields and write locations as `line:column`.
 // `parse` with `locations: false` writes each location as `true`, so tests

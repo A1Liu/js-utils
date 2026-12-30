@@ -1,4 +1,0 @@
-concurrent: true
-env: { A: a }
-tests: [{ name: a, steps: [{ call: ./m.ts }] }]
-expect: { throws: true }

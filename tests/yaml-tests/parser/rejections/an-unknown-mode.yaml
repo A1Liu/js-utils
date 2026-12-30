@@ -1,0 +1,2 @@
+tests: [{ name: a, mode: both, steps: [{ call: ./m.ts }] }]
+expect: { throws: true }

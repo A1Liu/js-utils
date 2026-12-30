@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { inspect } from "node:util";
-import { isPlainObject, sortBy } from "es-toolkit";
+import { isPlainObject, mergeWith, sortBy } from "es-toolkit";
 import stringify from "fast-json-stable-stringify";
 import { test, type TestContext } from "vitest";
 import type { Expr, ExprCall, ModuleRef } from "./expr.js";
@@ -144,7 +144,7 @@ async function prepare(
     sources.push({ expr, params });
   }
   const params = sources.reduce<Record<string, unknown>>(
-    (base, source) => merge(base, source.params) as Record<string, unknown>,
+    (base, source) => mergeWith(base, source.params, replaceArrays),
     {},
   );
   /** Where `key` is written: in the last source that sets it. */
@@ -206,22 +206,15 @@ function fail(
 }
 
 /**
- * `over` on top of `base`, combining plain objects at every level. Unlike
- * es-toolkit's merges, an `undefined` in `over` replaces what's in `base`.
+ * For `mergeWith`: a list replaces what it's merged onto, and so does a map
+ * merged onto a list, as a copy so the source isn't merged into later.
  */
-function merge(base: unknown, over: unknown): unknown {
-  if (!isPlainObject(base) || !isPlainObject(over)) return over;
-  const keys = new Set([...Object.keys(base), ...Object.keys(over)]);
-  return Object.fromEntries(
-    [...keys].map((key) => [
-      key,
-      !Object.hasOwn(over, key)
-        ? base[key]
-        : Object.hasOwn(base, key)
-          ? merge(base[key], over[key])
-          : over[key],
-    ]),
-  );
+function replaceArrays(base: unknown, over: unknown): unknown {
+  if (Array.isArray(over)) return over;
+  if (Array.isArray(base) && isPlainObject(over)) {
+    return mergeWith({}, over, replaceArrays);
+  }
+  return undefined;
 }
 
 /**

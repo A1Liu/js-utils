@@ -15,3 +15,11 @@ tests:
           equal:
             test: *merges
             params: { a: { b: 1, c: 2 }, list: [1], keep: 3 }
+
+  - name: &undefined replaces a default with a param that's undefined
+    steps:
+      - id: s
+      - params: { keep: !from s.missing }
+        expect:
+          todo: true
+          equal: { test: *undefined, params: { a: { b: 1, c: 2 }, list: [1] } }

@@ -7,7 +7,6 @@ const stillThrowing = [
   "js-utils/contention.ts",
   "js-utils/postgres/queue.ts",
   "js-utils/store.ts",
-  "js-utils/yaml-tests/expr.ts",
   "js-utils/yaml-tests/parse.ts",
   "js-utils/yaml-tests/postgres.ts",
   "js-utils/yaml-tests/tree.ts",

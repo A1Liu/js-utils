@@ -1,6 +1,7 @@
 import { Future } from "./async";
-import type { DebounceSettings } from "lodash";
-import debounce from "lodash/debounce";
+import { debounce } from "es-toolkit/compat";
+
+type DebounceSettings = Parameters<typeof debounce>[2];
 
 // Is Effect.ts the right thing to use here? It's interesting,
 // but also a lot to deal with.

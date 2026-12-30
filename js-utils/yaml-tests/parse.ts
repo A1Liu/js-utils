@@ -9,12 +9,11 @@ import {
 import { z } from "zod";
 import {
   ID,
-  INPUT,
+  Input,
   parseExpr,
   parseFixture,
   parseFixtures,
   parseInput,
-  STEP_INPUT,
   type Expr,
   type ModuleRef,
   type ParseContext,
@@ -83,11 +82,26 @@ export interface ParsedFile {
   modules: Array<string>;
 }
 
-const ENV_VALUE = "env values are strings or null; quote it";
-const ENV = z.record(z.string({ message: ENV_VALUE }).nullable());
-const DEFAULTS = z
+const EnvSchema = z.record(
+  z.string({ message: "env values are strings or null; quote it" }).nullable(),
+);
+
+export const StepSchema = z
   .object({
-    tests: INPUT.strict().optional(),
+    id: z
+      .string()
+      .regex(ID, "a step id is letters, digits, _ and -")
+      .optional(),
+    call: z.string().min(1).optional(),
+    args: z.unknown().optional(),
+    params: z.unknown().optional(),
+    expect: z.unknown().optional(),
+  })
+  .strict();
+
+const DefaultsSchema = z
+  .object({
+    tests: Input.strict().optional(),
     calls: z
       .record(
         z
@@ -100,35 +114,37 @@ const DEFAULTS = z
       .optional(),
   })
   .strict();
-const FILE = z.object({
+
+const FileSchema = z.object({
   concurrent: z.boolean().optional(),
-  env: ENV.optional(),
+  env: EnvSchema.optional(),
   fixtures: z
     .record(
       z.string().regex(ID, "a fixture name is letters, digits, _ and -"),
       z.unknown(),
     )
     .optional(),
-  defaults: DEFAULTS.optional(),
+  defaults: DefaultsSchema.optional(),
   tests: z.array(z.unknown()).nonempty(),
 });
-const STEP = STEP_INPUT.extend({
-  id: z.string().regex(ID, "a step id is letters, digits, _ and -").optional(),
-  expect: z.unknown().optional(),
-}).strict();
-const TEST_FIELDS = z.object({
+
+const TestFields = z.object({
   name: z.string().min(1),
-  env: ENV.optional(),
+  env: EnvSchema.optional(),
   overrides: z.record(z.unknown()).optional(),
-  skip: z.boolean().optional(),
-  only: z.boolean().optional(),
+  mode: z.enum(["skip", "only", "run"]).default("run"),
 });
-const TEST = TEST_FIELDS.extend({
+
+const TestSchema = TestFields.extend({
   steps: z.array(z.unknown()).nonempty(),
 }).strict();
+
 /** A one-step test, with the step's keys beside the test's. */
-const INLINE_TEST = TEST_FIELDS.extend(STEP.omit({ id: true }).shape).strict();
-const STEP_KEYS = Object.keys(STEP.shape);
+const InlineTestSchema = TestFields.extend(
+  StepSchema.omit({ id: true }).shape,
+).strict();
+
+const STEP_KEYS = Object.keys(StepSchema.shape);
 const MODES = ["skip", "only"] as const;
 const EXPECTATIONS = ["equal", "match", "arrayEqualsUnordered", "throws"];
 const THROWS = z
@@ -167,7 +183,7 @@ export function parseYamlTests(source: string, file: string): ParsedFile {
   if (!doc.contents) throw new YamlTestsError(`${file}: the file is empty`);
 
   const reader = new TreeReader(file, doc, lineCounter);
-  const root = reader.expectShape(doc.contents, "the file", FILE);
+  const root = reader.expectShape(doc.contents, "the file", FileSchema);
   const modules = new Set<string>();
   const ctx: ParseContext = {
     reader,
@@ -251,7 +267,7 @@ export function parseYamlTests(source: string, file: string): ParsedFile {
 
 function parseDefaults(
   ctx: ParseContext,
-  defaults: Read<typeof DEFAULTS>,
+  defaults: Read<typeof DefaultsSchema>,
 ): ParsedDefaults {
   const calls = new Map<string, ParsedInput>();
   for (const [text, input] of defaults.calls ?? []) {
@@ -319,7 +335,7 @@ function readTest(
   reader: TreeReader,
   node: Node,
 ): {
-  fields: Read<typeof TEST_FIELDS>;
+  fields: Read<typeof TestFields>;
   steps: Array<Node | MapNode>;
   location: Location;
 } {
@@ -347,7 +363,7 @@ function readTest(
   if (!STEP_KEYS.some((key) => entries.has(key))) {
     reader.fail(location, "a test needs steps, or one step's keys inline");
   }
-  const fields = reader.readShape(map, "a test", TEST_FIELDS);
+  const fields = reader.readShape(map, "a test", TestFields);
   return { fields, steps: [map], location };
 }
 
@@ -380,8 +396,8 @@ function parseStep(
   step: Node | MapNode,
   scope: Scope,
 ): ParsedStep {
-  const fields: Read<typeof STEP> = isNode(step)
-    ? ctx.reader.expectShape(step, "a step", STEP)
+  const fields: Read<typeof StepSchema> = isNode(step)
+    ? ctx.reader.expectShape(step, "a step", StepSchema)
     : ctx.reader.readShape(step, "a test", INLINE_TEST);
   return {
     ...parseInput(ctx, fields, scope, "a step"),

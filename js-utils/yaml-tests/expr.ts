@@ -81,16 +81,16 @@ export interface ParseContext {
 /** A step id or fixture name. */
 export const ID = /^[A-Za-z_][\w-]*$/;
 
-export const INPUT = z.object({
+export const Input = z.object({
   call: z.string().min(1).optional(),
   args: z.unknown().optional(),
   params: z.unknown().optional(),
 });
 
 /** A step's input, or `value` in place of a call. */
-export const STEP_INPUT = INPUT.extend({ value: z.unknown().optional() });
+export const StepInput = Input.extend({ value: z.unknown().optional() });
 
-const FIXTURE = STEP_INPUT.strict();
+const Fixture = StepInput.strict();
 
 /**
  * The fixtures, each a step run once per test when the test first needs it,
@@ -123,7 +123,7 @@ export function parseFixture(
       `${what} is a step; for a plain value, use { value: ... }`,
     );
   }
-  const fields = ctx.reader.expectShape(definition, what, FIXTURE);
+  const fields = ctx.reader.expectShape(definition, what, Fixture);
   const input = parseInput(ctx, fields, "fixtures", what);
   if (!input.call && !input.value) {
     ctx.reader.fail(input.location, `${what} needs call or value`);
@@ -157,7 +157,7 @@ export function parseExpr(ctx: ParseContext, node: Node, scope: Scope): Expr {
 /** A step's call and params, or its value, from what `STEP_INPUT` reads. */
 export function parseInput(
   ctx: ParseContext,
-  fields: Read<typeof STEP_INPUT>,
+  fields: Read<typeof StepInput>,
   scope: Scope,
   what: string,
 ): ParsedInput {
@@ -187,7 +187,7 @@ export function parseInput(
 
 function parseParams(
   ctx: ParseContext,
-  fields: Read<typeof INPUT>,
+  fields: Read<typeof Input>,
   scope: Scope,
 ): Expr | undefined {
   if (!fields.args) {

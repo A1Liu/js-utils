@@ -1,7 +1,5 @@
 import { Future } from "./async";
-import { debounce } from "es-toolkit/compat";
-
-type DebounceSettings = Parameters<typeof debounce>[2];
+import { debounce, type DebounceOptions } from "es-toolkit";
 
 // Is Effect.ts the right thing to use here? It's interesting,
 // but also a lot to deal with.
@@ -51,16 +49,14 @@ export class Dedup<T> {
 
 // TODO: test this code please
 export class Debouncer {
-  private readonly debouncedFunc: (
-    r: () => Promise<void>,
-  ) => Promise<void> | undefined;
+  private readonly debouncedFunc: (r: () => Promise<void>) => void;
 
-  constructor(waitTime?: number, opts?: DebounceSettings) {
-    this.debouncedFunc = debounce(async (r) => r(), waitTime, opts);
+  constructor(waitTime: number, opts?: DebounceOptions) {
+    this.debouncedFunc = debounce((r) => void r(), waitTime, opts);
   }
 
-  async run(r: () => Promise<void>) {
-    await this.debouncedFunc(r);
+  run(r: () => Promise<void>): void {
+    this.debouncedFunc(r);
   }
 }
 

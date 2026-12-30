@@ -17,6 +17,7 @@ import {
 } from "./parse.js";
 import { insertCallerFrame } from "./stack.js";
 import type { Result, Step } from "./types.js";
+import z from "zod";
 
 type Modules = Record<string, Record<string, unknown>>;
 
@@ -150,15 +151,6 @@ async function prepare(
     (base, source) => mergeWith(base, source.params, replaceArrays),
     {},
   );
-  /** Where `key` is written: in the last source that sets it. */
-  const locate = (key: string): Location => {
-    const { expr } = sources.findLast(({ params }) =>
-      Object.hasOwn(params, key),
-    )!;
-    return (
-      (expr.kind === "map" && expr.entries.get(key)?.location) || expr.location
-    );
-  };
 
   const { target, holder } = ref
     ? await at(file, step.id ?? "step", step.location, async () =>
@@ -167,18 +159,17 @@ async function prepare(
     : {};
   const name = ref && refKey(ref);
   if (typeof target === "function") {
-    const extra = Object.keys(params).find((key) => key !== "args");
-    if (extra !== undefined) {
-      const message = `${name} is a function, so it takes args, not ${extra}`;
-      return fail(file, "params", locate(extra), message);
+    const argsSchema = z
+      .object({ args: z.unknown().array().optional() })
+      .strict();
+    const argsResult = argsSchema.safeParse(params);
+    if (!argsResult.success) {
+      return fail(file, "params", step.location, argsResult.error.message);
     }
-    if (!Object.hasOwn(params, "args")) return () => target.call(holder);
-    const { args } = params;
-    if (!Array.isArray(args)) {
-      return fail(file, "args", locate("args"), "args must be a list");
-    }
-    return () => target.apply(holder, args);
+
+    return () => target.apply(holder, argsResult.data ?? []);
   }
+
   if (typeof (target as Partial<Step> | undefined)?.run === "function") {
     const { params: schema } = target as Step;
     if (!schema) return () => (target as Step).run(test, params);
@@ -187,6 +178,7 @@ async function prepare(
     );
     return () => (target as Step).run(test, parsed);
   }
+
   return fail(
     file,
     step.id ?? "step",

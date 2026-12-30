@@ -145,7 +145,6 @@ const InlineTestSchema = TestFields.extend(
 ).strict();
 
 const STEP_KEYS = Object.keys(StepSchema.shape);
-const MODES = ["skip", "only"] as const;
 const EXPECTATIONS = ["equal", "match", "arrayEqualsUnordered", "throws"];
 const THROWS = z
   .object({
@@ -227,9 +226,7 @@ export function parseYamlTests(source: string, file: string): ParsedFile {
   }
 
   const testCalls = parsed.flatMap(({ steps }) =>
-    steps.map(({ call, value }) =>
-      value ? undefined : (call ?? defaults.tests.call),
-    ),
+    steps.map(({ call }) => call ?? defaults.tests.call),
   );
   const fixtureCalls = definitions.map(([, { call }]) => call);
   const called = new Set(
@@ -292,14 +289,6 @@ function parseTest(
   const { reader } = ctx;
   const { fields, steps: stepFields, location } = readTest(reader, node);
 
-  const modes = MODES.filter((mode) => fields[mode]);
-  if (modes.length > 1) {
-    return reader.fail(
-      location,
-      `this test sets more than one of ${modes.join(", ")}`,
-    );
-  }
-
   const ids = new Set<string>();
   const steps = stepFields.map((step) => {
     const parsed = parseStep(ctx, step, ids);
@@ -317,7 +306,7 @@ function parseTest(
   return {
     name: fields.name,
     location,
-    mode: modes[0] ?? "run",
+    mode: fields.mode,
     env: { ...fileEnv, ...parseEnv(fields.env) },
     overrides: fields.overrides
       ? parseOverrides(ctx, fields.overrides, fixtures)
@@ -349,7 +338,7 @@ function readTest(
         `a test with steps doesn't take ${mixed}; put it in a step`,
       );
     }
-    const fields = reader.readShape(map, "a test", TEST);
+    const fields = reader.readShape(map, "a test", TestSchema);
     return { fields, steps: fields.steps, location };
   }
 
@@ -398,7 +387,7 @@ function parseStep(
 ): ParsedStep {
   const fields: Read<typeof StepSchema> = isNode(step)
     ? ctx.reader.expectShape(step, "a step", StepSchema)
-    : ctx.reader.readShape(step, "a test", INLINE_TEST);
+    : ctx.reader.readShape(step, "a test", InlineTestSchema);
   return {
     ...parseInput(ctx, fields, scope, "a step"),
     id: fields.id,

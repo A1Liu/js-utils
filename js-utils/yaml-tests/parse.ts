@@ -16,6 +16,7 @@ import {
   type Expr,
   type ModuleRef,
   type ParseContext,
+  type ParsedFixture,
   type ParsedInput,
 } from "./expr.js";
 import {
@@ -53,7 +54,7 @@ export type ExpectedThrow = true | false | { message?: string; name?: string };
 export interface ParsedTest {
   name: string;
   mode: "run" | "skip" | "only";
-  overrides: Map<string, ParsedInput>;
+  overrides: Map<string, ParsedFixture>;
   steps: Array<ParsedStep>;
   location: Location;
 }
@@ -70,7 +71,7 @@ export interface ParsedDefaults {
 export interface ParsedFile {
   concurrent: boolean;
 
-  fixtures: Map<string, ParsedInput>;
+  fixtures: Map<string, ParsedFixture>;
   env: Record<string, string | undefined>;
   defaults: ParsedDefaults;
 
@@ -130,7 +131,6 @@ const TestSchema = TestFields.extend({
   steps: z.array(z.unknown()).nonempty(),
 }).strict();
 
-/** A one-step test, with the step's keys beside the test's. */
 const InlineTestSchema = TestFields.extend(
   StepSchema.omit({ id: true }).shape,
 ).strict();
@@ -224,16 +224,13 @@ export function parseYamlTests(source: string, file: string): ParsedFile {
   };
 }
 
-/**
- * The fixtures, each a step run once per test when the test first needs it.
- */
 export function parseFixtures(
   ctx: ParseContext,
   definitions: Map<string, Node>,
-): Map<string, ParsedInput> {
-  const fixtures = new Map<string, ParsedInput>();
+): Map<string, ParsedFixture> {
+  const fixtures = new Map<string, ParsedFixture>();
   for (const [name, definition] of definitions) {
-    fixtures.set(name, parseFixture(ctx, name, definition));
+    fixtures.set(name, parseFixture(ctx, name, definition, fixtures.size));
   }
 
   return fixtures;
@@ -334,20 +331,20 @@ function readTest(
   return { fields, steps: [map], location };
 }
 
-/** Each override's step, by the name of the fixture it replaces. */
 function parseOverrides(
   ctx: ParseContext,
   fixtures: ParsedFile["fixtures"],
   values: Map<string, Node>,
-): Map<string, ParsedInput> {
+): Map<string, ParsedFixture> {
   const { reader } = ctx;
-  const overrides = new Map<string, ParsedInput>();
+  const overrides = new Map<string, ParsedFixture>();
   for (const [name, value] of values) {
-    if (!fixtures.has(name)) {
-      reader.fail(reader.locate(value), `no fixture has name ${name}`);
+    const fixture = fixtures.get(name);
+    if (!fixture) {
+      return reader.fail(reader.locate(value), `no fixture has name ${name}`);
     }
 
-    overrides.set(name, parseFixture(ctx, name, value));
+    overrides.set(name, parseFixture(ctx, name, value, fixture.ordinal));
   }
   return overrides;
 }

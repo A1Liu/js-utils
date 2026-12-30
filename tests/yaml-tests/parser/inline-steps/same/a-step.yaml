@@ -23,6 +23,7 @@ expect:
       overrides:
         big:
           value: { kind: value, value: 2000, location: true }
+          ordinal: 0
           location: true
       steps:
         - call: { module: ./m.ts, export: add, properties: [] }

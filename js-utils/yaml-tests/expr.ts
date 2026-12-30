@@ -46,6 +46,10 @@ export interface ParsedInput {
   location: Location;
 }
 
+export interface ParsedFixture extends ParsedInput {
+  ordinal: number;
+}
+
 /** `!from id.key`: a fixture or an earlier step's output, then `path` into it. */
 export interface ExprFrom {
   kind: "from";
@@ -81,7 +85,8 @@ export function parseFixture(
   ctx: ParseContext,
   name: string,
   definition: Node,
-): ParsedInput {
+  ordinal: number,
+): ParsedFixture {
   const what = `fixture ${name}`;
   const { node, location } = ctx.reader.resolve(definition);
   if (!isMap(node)) {
@@ -92,7 +97,7 @@ export function parseFixture(
   if (!input.call && !input.value) {
     ctx.reader.fail(input.location, `${what} needs call or value`);
   }
-  return input;
+  return { ...input, ordinal };
 }
 
 /** An expression located where `node` is, even when it's an alias. */

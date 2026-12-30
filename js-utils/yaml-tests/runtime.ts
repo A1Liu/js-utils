@@ -4,7 +4,7 @@ import { inspect } from "node:util";
 import { isPlainObject, mergeWith, sortBy } from "es-toolkit";
 import stringify from "fast-json-stable-stringify";
 import { beforeAll, test, type TestContext } from "vitest";
-import type { Expr, ModuleRef } from "./expr.js";
+import type { Expr, ModuleRef, ParsedFixture } from "./expr.js";
 import {
   parseYamlTests,
   type ExpectedThrow,
@@ -58,8 +58,6 @@ export async function runTest(
   modules: Modules,
   test: TestContext,
 ): Promise<void> {
-  // Tests that run at once share the env set for the whole file: restoring
-  // one's snapshot would undo what the others write.
   const restoreEnv = concurrent ? () => {} : applyEnv(fileEnv);
   const disposals = new Map<unknown, () => unknown>();
   const disposeLater: DisposeLater = (value) => {
@@ -88,10 +86,7 @@ export async function runTest(
   };
   // A fixture gets its call's defaults, but not `defaults.tests`, so
   // `tests: { params: { db: !from db } }` can't hand `db` to itself.
-  const steps = new Map([...fixtures, ...spec.overrides]);
-  const testFixtures = new Map(
-    [...steps].map(([id, step], ordinal) => [id, { ...step, id, ordinal }]),
-  );
+  const testFixtures = new Map([...fixtures, ...spec.overrides]);
   const env = environment(file, testFixtures, (fixture, env) =>
     execute(fixture, env, { location: defaults.tests.location }),
   );
@@ -322,19 +317,14 @@ function checkThrow(
   }
 }
 
-interface Fixture extends ParsedStep {
-  /** Its place in the file, which an override keeps. */
-  ordinal: number;
+interface Fixture extends ParsedFixture {
+  id: string;
 }
 
 export interface Env {
   file: string;
   /** Each earlier step's output, by id. */
   outputs: Map<string, unknown>;
-  /**
-   * The output of the step or fixture `!from` names at `location`. A fixture's
-   * is from its step's first run in the test.
-   */
   output(id: string, location: Location): Promise<unknown>;
 }
 
@@ -382,13 +372,9 @@ export async function evaluate(expr: Expr, env: Env): Promise<unknown> {
   }
 }
 
-/**
- * Runs each fixture's step once for this test, the first time it's needed,
- * with an `Env` where only the fixtures above it can be read.
- */
 function environment(
   file: string,
-  fixtures: Map<string, Fixture>,
+  fixtures: Map<string, ParsedFixture>,
   run: (fixture: Fixture, env: Env) => Promise<unknown>,
 ): Env {
   const values = new Map<string, Promise<unknown>>();
@@ -410,7 +396,8 @@ function environment(
         }
         let value = values.get(id);
         if (!value) {
-          value = run(fixture, envFor(fixture));
+          const named = { ...fixture, id };
+          value = run(named, envFor(named));
           values.set(id, value);
         }
         return value;

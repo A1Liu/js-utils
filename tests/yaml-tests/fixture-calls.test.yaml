@@ -1,3 +1,4 @@
+env: { YAML_TESTS_FIXTURE: fixture }
 fixtures:
   outer: { call: ./mock.ts#open, args: [outer] }
   inner: { call: ./mock.ts#openAsync, args: [!from outer.name] }
@@ -45,8 +46,7 @@ tests:
       - call: ./mock.ts#openAsync.stats
         expect: { match: { calls: 1 } }
 
-  - name: sees the test's env
-    env: { YAML_TESTS_FIXTURE: fixture }
+  - name: sees the file's env
     call: ./math.ts#identity
     args: [!from env]
     expect: { equal: fixture }

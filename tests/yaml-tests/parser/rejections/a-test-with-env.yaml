@@ -1,3 +1,2 @@
-concurrent: true
 tests: [{ name: a, env: { A: a }, steps: [{ call: ./m.ts }] }]
 expect: { throws: true }

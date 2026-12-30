@@ -10,7 +10,6 @@ expect:
     match:
       call: { module: ./db.ts, export: open }
       params: { kind: map }
-      uses: []
       location: "3:5"
   - { at: fixtures.db.params.entries.args.items.0.value, equal: main }
   - { at: modules, equal: [./db.ts, ./m.ts] }

@@ -1,0 +1,14 @@
+defaults:
+  calls:
+    ../../cases.ts#capture: { params: { a: !from s } }
+tests:
+  - name: without the step
+    steps: [{ call: ../../cases.ts#capture }]
+  - name: after the step
+    steps:
+      - { id: s, call: ../../cases.ts#add, args: [1, 2] }
+      - { call: ../../cases.ts#capture, expect: { equal: { a: 3 } } }
+expect:
+  equal:
+    without the step: { status: failed, error: { name: TypeError } }
+    after the step: { status: passed }

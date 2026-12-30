@@ -4,7 +4,7 @@ tests:
       - call: ./m.ts
         expect: { todo: true, equal: 1 }
       - call: ./m.ts
-        expect: { todo: true, passes: true }
+        expect: { todo: true, throws: false }
       - call: ./m.ts
         expect: { todo: false, equal: 1 }
       - call: ./m.ts
@@ -13,7 +13,7 @@ expect:
   - at: tests.0.steps
     match:
       - expect: { todo: "5:25" }
-      - expect: { passes: true, todo: "7:25" }
+      - expect: { throws: false, todo: "7:25" }
       - {}
       - expect: { throws: true, todo: "11:25" }
   - at: tests.0.steps.2.expect

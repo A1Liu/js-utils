@@ -52,14 +52,12 @@ export async function runTest(
   {
     fixtures,
     defaults,
-    concurrent,
   }: Pick<ParsedFile, "fixtures" | "defaults" | "concurrent">,
   modules: Modules,
   test: TestContext,
 ): Promise<void> {
   // Tests that run at once don't set env, and restoring one's snapshot would
   // undo what the others write.
-  const restoreEnv = concurrent ? () => {} : applyEnv(spec.env);
   const disposals = new Map<unknown, () => unknown>();
   const disposeLater: DisposeLater = (value) => {
     const dispose = disposerOf(value);
@@ -110,7 +108,6 @@ export async function runTest(
       errors.push(error);
     }
   }
-  restoreEnv();
 
   if (errors.length === 1) throw errors[0];
   if (errors.length > 1) {
@@ -447,19 +444,4 @@ async function at<T>(
     }
     throw error;
   }
-}
-
-/** Restores the whole env, so writes a step makes are undone too. */
-function applyEnv(env: Record<string, string | null>): () => void {
-  const snapshot = { ...process.env };
-  for (const [key, value] of Object.entries(env)) {
-    if (value === null) delete process.env[key];
-    else process.env[key] = value;
-  }
-  return () => {
-    for (const key of Object.keys(process.env)) {
-      if (!(key in snapshot)) delete process.env[key];
-    }
-    Object.assign(process.env, snapshot);
-  };
 }

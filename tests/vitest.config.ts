@@ -13,5 +13,13 @@ export default defineConfig({
   plugins: [yamlTests()],
   test: {
     include: ["**/*.test.ts", "**/*.test.yaml"],
+    // harness.ts reads the cases in `x/y/` for `x/y.test.yaml` at run time.
+    watchTriggerPatterns: [
+      {
+        pattern: /yaml-tests\/([^/]+\/[^/]+)\/.+\.ya?ml$/,
+        testsToRun: (_file: string, match: RegExpMatchArray) =>
+          `yaml-tests/${match[1]}.test.yaml`,
+      },
+    ],
   },
 });

@@ -7,7 +7,7 @@ tests:
       - { call: ../../cases.ts#add, expect: { todo: true, equal: 3 } }
       - &after { call: ../../cases.ts#record, args: [after] }
   - name: a pass
-    steps: [*before, { call: ../../cases.ts#add, expect: { todo: true, passes: true } }, *after]
+    steps: [*before, { call: ../../cases.ts#add, expect: { todo: true, throws: false } }, *after]
   - name: a throw
     steps: [*before, { call: ../../cases.ts#fail, expect: { todo: true, throws: failed } }, *after]
 expect:

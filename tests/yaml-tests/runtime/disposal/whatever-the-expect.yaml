@@ -9,7 +9,7 @@ tests:
   - name: it has no output for a todo throw
     steps: [{ expect: { todo: true, throws: true } }]
   - name: its todo passes holds
-    steps: [{ expect: { todo: true, passes: true } }]
+    steps: [{ expect: { todo: true, throws: false } }]
 expect:
   match:
     its expect fails:

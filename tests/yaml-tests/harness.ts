@@ -173,7 +173,7 @@ function verify(
   check: z.output<typeof Check>,
 ): void {
   const soft = context.expect.soft;
-  if (check.throws !== undefined) {
+  if (!!check.throws) {
     soft(result, `${name} should throw`).toMatchObject({ ok: false });
     if (result.ok || check.throws === true) return;
     const error = result.error as { message?: unknown; name?: unknown };

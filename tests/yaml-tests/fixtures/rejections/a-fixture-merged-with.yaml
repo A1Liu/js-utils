@@ -1,4 +1,4 @@
 fixtures:
-  base: { a: 1 }
+  base: { value: { a: 1 } }
 tests: [{ name: t, steps: [{ call: ./m.ts, args: [{ <<: !from base }] }] }]
 expect: { throws: true }

@@ -1,5 +1,5 @@
 fixtures:
-  logged: !call { call: ../../cases.ts#record, args: [fixture] }
+  logged: { call: ../../cases.ts#record, args: [fixture] }
 tests:
   - name: t
     steps:

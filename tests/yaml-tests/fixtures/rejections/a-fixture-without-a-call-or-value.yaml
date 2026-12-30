@@ -1,4 +1,4 @@
 fixtures:
-  f: !call { call: ./f.ts, expect: { equal: 1 } }
+  f: { args: [] }
 tests: [{ name: t, steps: [{ call: ./m.ts }] }]
 expect: { throws: true }

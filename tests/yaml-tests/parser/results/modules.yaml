@@ -1,5 +1,5 @@
 fixtures:
-  db: !call { call: ./db.ts#open }
+  db: { call: ./db.ts#open }
 tests:
   - name: one
     steps:

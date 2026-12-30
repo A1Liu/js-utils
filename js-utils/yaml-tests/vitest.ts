@@ -11,22 +11,22 @@
 //
 //   concurrent: true             # run the tests at once; then none sets env
 //   env: { TZ: UTC }             # per-test overrides, restored afterwards
-//   fixtures:                    # evaluated once per test, when first used
-//     big: 1000000               # by `!from`; each can use the ones above it
-//     db: !call                  # a step, run once per test; what it returns
-//       call: ./db.ts#open       # is disposed after the test if disposable
-//       args: [test]
-//     seeded: !call { call: ./rows.ts#seed, params: { db: !from db } }
+//   fixtures:                    # steps run once per test, when `!from` first
+//     big: { value: 1000000 }    # uses them; each can use the ones above it.
+//     db:                        # `value` returns its expression, without a
+//       call: ./db.ts#open       # call or defaults. What a fixture returns is
+//       args: [test]             # disposed after the test if disposable
+//     seeded: { call: ./rows.ts#seed, params: { db: !from db } }
 //   defaults:
 //     tests:                     # merged into each test step's call and params
 //       call: ./math.ts#add
 //     calls:                     # then into the params of the steps calling
-//                                # each, `!call`s included
+//                                # each, fixtures included
 //       ./rows.ts#rows: { params: { db: !from db } }
 //   tests:
 //     - name: adds
-//       overrides:               # fixture values for this test only, as lazy
-//         big: 2000000           # as the file's; `!call` works here too
+//       overrides:               # fixture steps for this test only, as lazy
+//         big: { value: 2000000 } # as the file's
 //       steps:
 //         - id: sum              # a function export gets `args` spread
 //           args: [1, !from big]

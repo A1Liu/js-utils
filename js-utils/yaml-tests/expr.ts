@@ -1,11 +1,9 @@
 import { isMap, isScalar, isSeq, type Node } from "yaml";
 import { z } from "zod";
 import {
-  CALL,
   FROM,
   LOCATION,
   type Location,
-  type MapNode,
   type Read,
   type TreeReader,
 } from "./tree.js";
@@ -38,20 +36,15 @@ export interface ExprArray {
 
 /**
  * What a step calls, and with what: `args: x` is `params: { args: x }`. The
- * runtime merges each into the defaults.
+ * runtime merges each into the defaults. A step with `value` returns it, and
+ * takes no call, params or defaults.
  */
 export interface ParsedInput {
   call?: ModuleRef;
   params?: Expr;
+  value?: Expr;
   /** The fixtures it refers to itself. */
   uses: Array<string>;
-  location: Location;
-}
-
-/** `!call`: a step a fixture runs once per test, when the test first needs it. */
-export interface ExprCall {
-  kind: "call";
-  step: ParsedInput & { call: ModuleRef };
   location: Location;
 }
 
@@ -63,7 +56,7 @@ export interface ExprFrom {
   location: Location;
 }
 
-export type Expr = ExprValue | ExprMap | ExprArray | ExprCall | ExprFrom;
+export type Expr = ExprValue | ExprMap | ExprArray | ExprFrom;
 
 /**
  * Where an expression is: in `fixtures`, `defaults.tests`, `defaults.calls`,
@@ -94,20 +87,48 @@ export const INPUT = z.object({
   params: z.unknown().optional(),
 });
 
-const CALL_STEP = INPUT.extend({ call: z.string().min(1) }).strict();
+/** A step's input, or `value` in place of a call. */
+export const STEP_INPUT = INPUT.extend({ value: z.unknown().optional() });
 
-/** The fixtures, each parsed where only the ones above it are in scope. */
+const FIXTURE = STEP_INPUT.strict();
+
+/**
+ * The fixtures, each a step run once per test when the test first needs it,
+ * and parsed where only the ones above it are in scope.
+ */
 export function parseFixtures(
   ctx: ParseContext,
   definitions: Map<string, Node>,
-): Map<string, Expr> {
-  const fixtures = new Map<string, Expr>();
+): Map<string, ParsedInput> {
+  const fixtures = new Map<string, ParsedInput>();
   for (const [name, definition] of definitions) {
     ctx.fixtures = new Set(fixtures.keys());
-    fixtures.set(name, parseExpr(ctx, definition, "fixtures"));
+    fixtures.set(name, parseFixture(ctx, name, definition));
   }
   ctx.fixtures = new Set(fixtures.keys());
   return fixtures;
+}
+
+/** Fixture `name`'s step, which needs a call or a value. */
+export function parseFixture(
+  ctx: ParseContext,
+  name: string,
+  definition: Node,
+): ParsedInput {
+  const what = `fixture ${name}`;
+  const { node, location } = ctx.reader.resolve(definition);
+  if (!isMap(node)) {
+    ctx.reader.fail(
+      location,
+      `${what} is a step; for a plain value, use { value: ... }`,
+    );
+  }
+  const fields = ctx.reader.expectShape(definition, what, FIXTURE);
+  const input = parseInput(ctx, fields, "fixtures", what);
+  if (!input.call && !input.value) {
+    ctx.reader.fail(input.location, `${what} needs call or value`);
+  }
+  return input;
 }
 
 /** An expression located where `node` is, even when it's an alias. */
@@ -116,7 +137,6 @@ export function parseExpr(ctx: ParseContext, node: Node, scope: Scope): Expr {
   const { node: target, location } = reader.unalias(node);
 
   if (target.tag === FROM) return parseFrom(ctx, target, location, scope);
-  if (target.tag === CALL) return parseCall(ctx, target, location, scope);
   if (isMap(target)) {
     const entries = new Map<string, Expr>();
     for (const [key, value] of reader.entriesOf(target)) {
@@ -134,10 +154,10 @@ export function parseExpr(ctx: ParseContext, node: Node, scope: Scope): Expr {
   return { kind: "value", value, location };
 }
 
-/** A step's call and params, from what `INPUT` reads. */
+/** A step's call and params, or its value, from what `STEP_INPUT` reads. */
 export function parseInput(
   ctx: ParseContext,
-  fields: Read<typeof INPUT>,
+  fields: Read<typeof STEP_INPUT>,
   scope: Scope,
   what: string,
 ): ParsedInput {
@@ -145,20 +165,37 @@ export function parseInput(
   if (fields.args && fields.params) {
     ctx.reader.fail(location, `${what} sets both args and params`);
   }
-  const [params, uses] = collecting(ctx, (): Expr | undefined => {
-    if (!fields.args) {
-      return fields.params && parseExpr(ctx, fields.params, scope);
-    }
-    const args = parseExpr(ctx, fields.args, scope);
-    const entries = new Map([["args", args]]);
-    return { kind: "map", entries, location: args.location };
-  });
+  if (fields.value) {
+    const other = (["call", "args", "params"] as const).find(
+      (key) => fields[key] !== undefined,
+    );
+    if (other)
+      ctx.reader.fail(location, `${what} sets both value and ${other}`);
+  }
+  const [{ params, value }, uses] = collecting(ctx, () => ({
+    value: fields.value && parseExpr(ctx, fields.value, scope),
+    params: parseParams(ctx, fields, scope),
+  }));
   return {
     call: fields.call === undefined ? undefined : ctx.ref(fields.call),
     params,
+    ...(value && { value }),
     uses,
     location,
   };
+}
+
+function parseParams(
+  ctx: ParseContext,
+  fields: Read<typeof INPUT>,
+  scope: Scope,
+): Expr | undefined {
+  if (!fields.args) {
+    return fields.params && parseExpr(ctx, fields.params, scope);
+  }
+  const args = parseExpr(ctx, fields.args, scope);
+  const entries = new Map([["args", args]]);
+  return { kind: "map", entries, location: args.location };
 }
 
 /** `parse`'s result, and the fixtures it refers to. */
@@ -175,28 +212,6 @@ export function collecting<T>(
     for (const id of used) outer.add(id);
     ctx.used = outer;
   }
-}
-
-function parseCall(
-  ctx: ParseContext,
-  node: Node,
-  location: Location,
-  scope: Scope,
-): ExprCall {
-  const { reader } = ctx;
-  if (scope !== "fixtures") {
-    return reader.fail(location, `${CALL} only works in fixtures`);
-  }
-  if (!isMap(node)) {
-    return reader.fail(
-      location,
-      `${CALL} takes a step: call, and args or params`,
-    );
-  }
-  const map: MapNode = { location, entries: reader.entriesOf(node) };
-  const fields = reader.readShape(map, CALL, CALL_STEP);
-  const step = parseInput(ctx, fields, scope, CALL);
-  return { kind: "call", step: { ...step, call: step.call! }, location };
 }
 
 function parseFrom(

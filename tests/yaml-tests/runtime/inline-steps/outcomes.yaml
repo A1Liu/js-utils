@@ -1,5 +1,5 @@
 fixtures:
-  db: !call { call: ../../cases.ts#open, args: [db] }
+  db: { call: ../../cases.ts#open, args: [db] }
 defaults:
   tests: { call: ../../cases.ts#add, args: [1, 2] }
   calls:

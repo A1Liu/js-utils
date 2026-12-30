@@ -1,2 +1,2 @@
-tests: [{ name: t, overrides: { nope: 1 }, steps: [{ call: ./m.ts }] }]
+tests: [{ name: t, overrides: { nope: { value: 1 } }, steps: [{ call: ./m.ts }] }]
 expect: { throws: true }

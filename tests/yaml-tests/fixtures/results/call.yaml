@@ -1,5 +1,5 @@
 fixtures:
-  db: !call
+  db:
     call: ./db.ts#open
     args: [main]
 tests:
@@ -8,8 +8,9 @@ tests:
 expect:
   - at: fixtures.db
     match:
-      kind: call
-      step: { call: { module: ./db.ts, export: open }, params: { kind: map } }
+      call: { module: ./db.ts, export: open }
+      params: { kind: map }
+      uses: []
       location: "3:5"
-  - { at: fixtures.db.step.params.entries.args.items.0.value, equal: main }
+  - { at: fixtures.db.params.entries.args.items.0.value, equal: main }
   - { at: modules, equal: [./db.ts, ./m.ts] }

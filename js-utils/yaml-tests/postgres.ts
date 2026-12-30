@@ -1,7 +1,7 @@
 // Usage:
 //
 //   fixtures:
-//     db: !call
+//     db:
 //       call: "@a1liu/js-utils/yaml-tests/postgres#connect"
 //       args: [{ setup: "CREATE TABLE items (id int, name text)" }]
 //   tests:
@@ -77,7 +77,7 @@ export interface ConnectOptions {
   setup?: string;
 }
 
-/* A `!call` for a connection in a fresh schema */
+/* A fixture step for a connection in a fresh schema */
 export async function connect(
   options: ConnectOptions = {},
 ): Promise<PostgresConnection | null> {

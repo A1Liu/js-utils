@@ -1,6 +1,6 @@
 fixtures:
-  good: !call { call: ../../cases.ts#open, args: [good] }
-  bad: !call { call: ../../cases.ts#open, args: [bad] }
+  good: { call: ../../cases.ts#open, args: [good] }
+  bad: { call: ../../cases.ts#open, args: [bad] }
 tests:
   - name: t
     steps: [{ call: ../../cases.ts#id, args: [[!from good, !from bad]] }]

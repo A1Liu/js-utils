@@ -1,5 +1,5 @@
 fixtures:
-  bad: !call { call: ../../cases.ts#open, args: [bad] }
+  bad: { call: ../../cases.ts#open, args: [bad] }
 defaults:
   calls: { ../../cases.ts#add: { args: [1, 2] } }
 tests:

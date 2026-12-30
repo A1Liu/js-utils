@@ -93,6 +93,7 @@
     "idb": "^8.0.0",
     "idb-keyval": "^6.2.1",
     "lodash": "^4.17.21",
+    "neverthrow": "^8.2.0",
     "sql-template-tag": "^5.0.0",
     "uuid": "^14.0.0",
     "yaml": "^2.9.1",

@@ -325,9 +325,7 @@ function checkThrow(
       );
 
     case false: {
-      throw new Error(
-        `expected the call to return, but it threw ${inspect(outcome.value)}`,
-      );
+      throw outcome.value;
     }
   }
 

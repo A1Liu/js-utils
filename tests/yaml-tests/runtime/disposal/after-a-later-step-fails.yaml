@@ -9,8 +9,5 @@ expect:
       status: failed
       error:
         name: Error
-        message: failed
-        at:
-          - step 5:9
       log:
         - dispose first

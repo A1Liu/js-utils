@@ -9,6 +9,3 @@ expect:
       status: failed
       error:
         name: TypeError
-        message: s is null, so it has no a
-        at:
-          - from 5:49

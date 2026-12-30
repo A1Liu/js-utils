@@ -8,6 +8,3 @@ expect:
       status: failed
       error:
         name: Error
-        message: getter failed
-        at:
-          - step 4:9

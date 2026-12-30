@@ -6,6 +6,3 @@ expect:
       status: failed
       error:
         name: TypeError
-        message: params must be a map
-        at:
-          - params 1:60

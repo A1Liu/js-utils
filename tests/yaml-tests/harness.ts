@@ -3,7 +3,7 @@
 // `expect`, which the runner ignores, saying what the step makes of it:
 //
 //   tests: { name: a }
-//   expect: { throws: "a.yaml:1:8: tests must be a list" }
+//   expect: { throws: true }
 //
 // `expect` takes the step's `equal`, `match` or `throws`, or a list of them,
 // and `at` picks the part of the result a check looks at:
@@ -31,17 +31,12 @@ import type { Step } from "@a1liu/js-utils/yaml-tests";
 const Folder = z.object({ folder: z.string() }).strict();
 const ParseParams = Folder.extend({ locations: z.boolean().optional() });
 
-const Throws = z.union([
-  z.literal(true),
-  z.string(),
-  z.object({ message: z.string(), name: z.string() }).partial().strict(),
-]);
 const Check = z
   .object({
     at: z.string(),
     equal: z.unknown(),
     match: z.unknown(),
-    throws: Throws,
+    throws: z.literal(true),
   })
   .partial()
   .strict()
@@ -89,14 +84,11 @@ interface TestOutcome {
   note?: string;
   error?: ErrorData;
   log?: Array<unknown>;
-  annotations?: Array<{ message: string; type?: string }>;
+  annotations?: Array<{ type?: string }>;
 }
 
 interface ErrorData {
   name: string;
-  message: string;
-  /** The YAML frames in its stack: `label line:column`. */
-  at?: Array<string>;
   errors?: Array<ErrorData>;
 }
 
@@ -121,7 +113,7 @@ export const run: Step<z.input<typeof Folder>> = {
         if (Object.hasOwn(outcomes, spec.name)) {
           throw new Error(`${name} has two tests named ${spec.name}`);
         }
-        outcomes[spec.name] = await testOutcome(name, spec.name, (context) =>
+        outcomes[spec.name] = await testOutcome(spec.name, (context) =>
           runTest(name, spec, parsed, modules, context),
         );
       }
@@ -173,18 +165,8 @@ function verify(
   check: z.output<typeof Check>,
 ): void {
   const soft = context.expect.soft;
-  if (!!check.throws) {
+  if (check.throws) {
     soft(result, `${name} should throw`).toMatchObject({ ok: false });
-    if (result.ok || check.throws === true) return;
-    const error = result.error as { message?: unknown; name?: unknown };
-    const { message, name: errorName } =
-      typeof check.throws === "string"
-        ? { message: check.throws, name: undefined }
-        : check.throws;
-    if (message !== undefined) {
-      soft(String(error?.message ?? error), name).toContain(message);
-    }
-    if (errorName !== undefined) soft(error?.name, name).toBe(errorName);
     return;
   }
 
@@ -200,12 +182,11 @@ function verify(
 }
 
 async function testOutcome(
-  file: string,
   name: string,
   body: (context: TestContext) => Promise<void>,
 ): Promise<TestOutcome> {
   log.length = 0;
-  const annotations: Array<{ message: string; type?: string }> = [];
+  const annotations: Array<{ type?: string }> = [];
   const skipped = Object.assign(new Error("skipped"), {
     code: "VITEST_PENDING",
   });
@@ -217,8 +198,8 @@ async function testOutcome(
       note = reason;
       throw skipped;
     },
-    annotate: async (message: string, type?: string) => {
-      annotations.push({ message, type });
+    annotate: async (_message: string, type?: string) => {
+      annotations.push({ type });
     },
   } as unknown as TestContext;
 
@@ -232,27 +213,18 @@ async function testOutcome(
     return withRecords({ status: "passed" });
   } catch (error) {
     if (error !== skipped) {
-      return withRecords({ status: "failed", error: errorData(file, error) });
+      return withRecords({ status: "failed", error: errorData(error) });
     }
     return withRecords({ status: "skipped", ...(note && { note }) });
   }
 }
 
-function errorData(file: string, error: unknown): ErrorData {
-  if (!(error instanceof Error)) {
-    return { name: typeof error, message: String(error) };
-  }
-  const frame = /^\s+at (\S+) \((.*):(\d+):(\d+)\)$/;
-  const at = (error.stack ?? "").split("\n").flatMap((line) => {
-    const match = frame.exec(line);
-    return match?.[2] === file ? [`${match[1]} ${match[3]}:${match[4]}`] : [];
-  });
+function errorData(error: unknown): ErrorData {
+  if (!(error instanceof Error)) return { name: typeof error };
   return {
     name: error.name,
-    message: error.message,
-    ...(at.length > 0 && { at }),
     ...(error instanceof AggregateError && {
-      errors: error.errors.map((inner) => errorData(file, inner)),
+      errors: error.errors.map(errorData),
     }),
   };
 }

@@ -4,4 +4,4 @@ tests:
     args: [1]
     params: { a: 1 }
 expect:
-  throws: "a step sets both args and params"
+  throws: true

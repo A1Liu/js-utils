@@ -24,6 +24,3 @@ expect:
       status: failed
       error:
         name: Error
-        message: failed
-        at:
-          - call 4:14

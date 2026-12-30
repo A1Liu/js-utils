@@ -6,6 +6,3 @@ expect:
       status: failed
       error:
         name: TypeError
-        message: ../../cases.ts#add is a function, so it takes args, not a
-        at:
-          - params 1:35

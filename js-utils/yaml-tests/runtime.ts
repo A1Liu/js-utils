@@ -55,6 +55,7 @@ export async function runTest(
 ): Promise<void> {
   const result = await testResult(file, spec, parsed, modules, test);
   if (result.isErr()) {
+    // eslint-disable-next-line functional/no-throw-statements -- vitest fails or skips a test only when its function throws
     throw result.error;
   }
 }

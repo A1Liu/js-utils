@@ -15,7 +15,7 @@ import {
   type ParsedTest,
 } from "./parse.js";
 import { insertCallerFrame } from "./stack.js";
-import type { Step } from "./types.js";
+import type { Result, Step } from "./types.js";
 
 type Modules = Record<string, Record<string, unknown>>;
 
@@ -82,8 +82,7 @@ export async function runTest(
     }
     return runStep(file, step, invoke, checks, test, disposeLater);
   };
-  // A fixture gets its call's defaults, but not `defaults.tests`, so
-  // `tests: { params: { db: !from db } }` can't hand `db` to itself.
+
   const testFixtures = new Map([...fixtures, ...spec.overrides]);
   const env = environment(file, (name) =>
     execute(
@@ -245,16 +244,24 @@ async function runStep(
 ): Promise<unknown> {
   const { expect = { throws: false, location: step.location } } = step;
   const { throws } = expect;
-  const outcome = await at(file, step.id ?? "step", step.location, async () => {
-    try {
-      const value = await invoke();
-      disposeLater(value);
-      return { ok: true, value };
-    } catch (error) {
-      if (isSkip(error) || (throws === false && !expect.todo)) throw error;
-      return { ok: false, value: error };
-    }
-  });
+  const outcome = await at(
+    file,
+    step.id ?? "step",
+    step.location,
+    async (): Promise<Result<unknown>> => {
+      try {
+        const value = await invoke();
+        disposeLater(value);
+        return { ok: true, value };
+      } catch (error) {
+        if (isSkip(error) || (throws === false && !expect.todo)) throw error;
+        return {
+          ok: false,
+          error: error instanceof Error ? error : new Error(String(error)),
+        };
+      }
+    },
+  );
 
   const check = () =>
     at(file, "expect", expect.location, async () => {
@@ -311,7 +318,7 @@ function firstLine(error: unknown): string {
 }
 
 function checkThrow(
-  outcome: { ok: boolean; value: unknown },
+  outcome: Result<unknown>,
   expected: ExpectedThrow,
   test: TestContext,
 ): void {
@@ -326,12 +333,12 @@ function checkThrow(
   }
   if (expected === true) return;
 
-  const error = outcome.value as { message?: unknown; name?: unknown };
+  const error = outcome.error;
   if (expected.message !== undefined) {
-    test.expect(String(error?.message ?? error)).toContain(expected.message);
+    test.expect(error.message).toContain(expected.message);
   }
   if (expected.name !== undefined) {
-    test.expect(error?.name).toBe(expected.name);
+    test.expect(error.name).toBe(expected.name);
   }
 }
 

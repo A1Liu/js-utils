@@ -164,7 +164,7 @@ async function prepare(
       return fail(file, "params", step.location, argsResult.error.message);
     }
 
-    return () => target.apply(holder, argsResult.data ?? []);
+    return () => target.apply(holder, argsResult.data.args ?? []);
   }
 
   if (typeof (target as Partial<Step> | undefined)?.run === "function") {

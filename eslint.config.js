@@ -9,6 +9,7 @@ const stillThrowing = [
   "js-utils/store.ts",
   "js-utils/yaml-tests/parse.ts",
   "js-utils/yaml-tests/postgres.ts",
+  "js-utils/yaml-tests/runtime.ts",
   "js-utils/yaml-tests/tree.ts",
   "js-utils/zustand/idb-store.ts",
 ];

@@ -2,16 +2,14 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { inspect } from "node:util";
 import { isPlainObject, mergeWith, sortBy } from "es-toolkit";
-import stringify from "fast-json-stable-stringify";
 import {
-  err,
-  errAsync,
-  ok,
-  okAsync,
-  Result,
-  ResultAsync,
-  safeTry,
-} from "neverthrow";
+  equals,
+  getObjectSubset,
+  iterableEquality,
+  subsetEquality,
+} from "@vitest/expect";
+import stringify from "fast-json-stable-stringify";
+import { err, ok, Result, ResultAsync } from "neverthrow";
 import { beforeAll, test, type TestContext } from "vitest";
 import type { Expr, ModuleRef, ParsedFixture } from "./expr.js";
 import {
@@ -58,21 +56,6 @@ export function defineYamlTests(file: string, modules: Modules): void {
 export async function runTest(
   file: string,
   spec: ParsedTest,
-  parsed: Pick<ParsedFile, "fixtures" | "defaults" | "concurrent" | "env">,
-  modules: Modules,
-  test: TestContext,
-): Promise<void> {
-  const result = await testResult(file, spec, parsed, modules, test);
-  if (result.isErr()) {
-    // eslint-disable-next-line functional/no-throw-statements -- vitest fails or skips a test only when its function throws
-    throw result.error;
-  }
-}
-
-/** What fails the test, if anything, once its outputs are disposed. */
-async function testResult(
-  file: string,
-  spec: ParsedTest,
   {
     fixtures,
     defaults,
@@ -81,7 +64,7 @@ async function testResult(
   }: Pick<ParsedFile, "fixtures" | "defaults" | "concurrent" | "env">,
   modules: Modules,
   test: TestContext,
-): Promise<Result<void, unknown>> {
+): Promise<void> {
   const restoreEnv = concurrent ? () => {} : applyEnv(fileEnv);
   const disposals = new Map<unknown, () => unknown>();
   const disposeLater: DisposeLater = (value) => {
@@ -89,26 +72,25 @@ async function testResult(
     if (dispose && !disposals.has(value)) disposals.set(value, dispose);
     return dispose !== undefined;
   };
-  const execute = (
+  const execute = async (
     step: ParsedStep,
     env: Env,
     testDefaults = defaults.tests,
-  ): Outcome<unknown> =>
-    safeTry(async function* () {
-      const invoke = yield* prepare(
-        step,
-        [testDefaults, defaults.calls],
-        env,
-        modules,
-        test,
-      );
-      const checks: Checks = [];
-      for (const kind of CHECKS) {
-        const expr = step.expect?.[kind];
-        if (expr) checks.push([kind, yield* evaluate(expr, env)]);
-      }
-      return runStep(file, step, invoke, checks, test, disposeLater);
-    });
+  ): Promise<unknown> => {
+    const invoke = await prepare(
+      step,
+      [testDefaults, defaults.calls],
+      env,
+      modules,
+      test,
+    );
+    const checks: Checks = [];
+    for (const kind of CHECKS) {
+      const expr = step.expect?.[kind];
+      if (expr) checks.push([kind, await evaluate(expr, env)]);
+    }
+    return runStep(file, step, invoke, checks, test, disposeLater);
+  };
   // A fixture gets its call's defaults, but not `defaults.tests`, so
   // `tests: { params: { db: !from db } }` can't hand `db` to itself.
   const testFixtures = new Map([...fixtures, ...spec.overrides]);
@@ -116,50 +98,29 @@ async function testResult(
     execute(fixture, env, { location: defaults.tests.location }),
   );
 
-  const steps = await settled(
-    safeTry(async function* () {
-      for (const step of spec.steps) {
-        const output = yield* execute(step, env);
-        if (step.id !== undefined) env.outputs.set(step.id, output);
-      }
-      return ok(undefined);
-    }),
-  );
-  const errors = steps.isErr() ? [steps.error] : [];
+  const errors: Array<unknown> = [];
+  try {
+    for (const step of spec.steps) {
+      const output = await execute(step, env);
+      if (step.id !== undefined) env.outputs.set(step.id, output);
+    }
+  } catch (error) {
+    errors.push(error);
+  }
+
   for (const dispose of [...disposals.values()].reverse()) {
-    const disposed = await attempt(dispose);
-    if (disposed.isErr()) errors.push(disposed.error);
+    try {
+      await dispose();
+    } catch (error) {
+      errors.push(error);
+    }
   }
   restoreEnv();
 
-  if (errors.length === 0) return ok(undefined);
-  if (errors.length === 1) return err(errors[0]);
-  return err(
-    new AggregateError(errors, `${spec.name}: ${errors.length} errors`),
-  );
-}
-
-/** What a step, check or call gives: its value, or what failed it. */
-type Outcome<T> = ResultAsync<T, unknown>;
-
-/** `fn`'s result, or what it threw or rejected with. */
-function attempt<T>(fn: () => T): Outcome<Awaited<T>> {
-  return ResultAsync.fromThrowable(
-    async (): Promise<Awaited<T>> => await fn(),
-    (error) => error,
-  )();
-}
-
-/** `outcome`, with a rejection from a throw that escaped it as an `Err`. */
-function settled<T>(outcome: Outcome<T>): Outcome<T> {
-  return ResultAsync.fromPromise(outcome, (error) => error).andThen(
-    (result) => result,
-  );
-}
-
-/** `fn`'s result, or what it threw: for calls that check, like `expect`. */
-function attemptSync<T>(fn: () => T): Result<T, unknown> {
-  return Result.fromThrowable(fn, (error) => error)();
+  if (errors.length === 1) throw errors[0];
+  if (errors.length > 1) {
+    throw new AggregateError(errors, `${spec.name}: ${errors.length} errors`);
+  }
 }
 
 /**
@@ -167,94 +128,90 @@ function attemptSync<T>(fn: () => T): Result<T, unknown> {
  * call's defaults: a function gets `args` spread, and a `Step` gets the
  * context and every param.
  */
-function prepare(
+async function prepare(
   step: ParsedStep,
   [testDefaults, calls]: [ParsedInput, ParsedFile["defaults"]["calls"]],
   env: Env,
   modules: Modules,
   test: TestContext,
-): Outcome<() => unknown> {
+): Promise<() => unknown> {
   const { file } = env;
-  return safeTry(async function* () {
-    if (step.value) {
-      const value = yield* evaluate(step.value, env);
-      return ok(() => value);
+  if (step.value) {
+    const value = await evaluate(step.value, env);
+    return () => value;
+  }
+  const ref = step.call ?? testDefaults.call;
+  const callDefaults = ref && calls.get(refKey(ref));
+  const sources: Array<{ expr: Expr; params: Record<string, unknown> }> = [];
+  for (const input of [testDefaults, callDefaults, step]) {
+    const expr = input?.params;
+    if (!expr) continue;
+    const params = await evaluate(expr, env);
+    if (!isPlainObject(params)) {
+      return fail(file, "params", expr.location, "params must be a map");
     }
-    const ref = step.call ?? testDefaults.call;
-    const callDefaults = ref && calls.get(refKey(ref));
-    const sources: Array<{ expr: Expr; params: Record<string, unknown> }> = [];
-    for (const input of [testDefaults, callDefaults, step]) {
-      const expr = input?.params;
-      if (!expr) continue;
-      const params = yield* evaluate(expr, env);
-      if (!isPlainObject(params)) {
-        return fail(file, "params", expr.location, "params must be a map");
-      }
-      sources.push({ expr, params });
-    }
-    const params = yield* attemptSync(() =>
-      sources.reduce<Record<string, unknown>>(
-        (base, source) => mergeWith(base, source.params, replaceArrays),
-        {},
-      ),
+    sources.push({ expr, params });
+  }
+  const params = sources.reduce<Record<string, unknown>>(
+    (base, source) => mergeWith(base, source.params, replaceArrays),
+    {},
+  );
+  /** Where `key` is written: in the last source that sets it. */
+  const locate = (key: string): Location => {
+    const { expr } = sources.findLast(({ params }) =>
+      Object.hasOwn(params, key),
+    )!;
+    return (
+      (expr.kind === "map" && expr.entries.get(key)?.location) || expr.location
     );
-    /** Where `key` is written: in the last source that sets it. */
-    const locate = (key: string): Location => {
-      const { expr } = sources.findLast(({ params }) =>
-        Object.hasOwn(params, key),
-      )!;
-      return (
-        (expr.kind === "map" && expr.entries.get(key)?.location) ||
-        expr.location
-      );
-    };
+  };
 
-    const { target, holder } = ref
-      ? yield* resolve(modules, ref).mapErr(
-          located(file, step.id ?? "step", step.location),
-        )
-      : { target: undefined, holder: undefined };
-    const name = ref && refKey(ref);
-    if (typeof target === "function") {
-      const extra = Object.keys(params).find((key) => key !== "args");
-      if (extra !== undefined) {
-        const message = `${name} is a function, so it takes args, not ${extra}`;
-        return fail(file, "params", locate(extra), message);
-      }
-      if (!Object.hasOwn(params, "args")) return ok(() => target.call(holder));
-      const { args } = params;
-      if (!Array.isArray(args)) {
-        return fail(file, "args", locate("args"), "args must be a list");
-      }
-      return ok(() => target.apply(holder, args));
+  const { target, holder } = ref
+    ? await at(file, step.id ?? "step", step.location, async () =>
+        resolve(modules, ref),
+      )
+    : {};
+  const name = ref && refKey(ref);
+  if (typeof target === "function") {
+    const extra = Object.keys(params).find((key) => key !== "args");
+    if (extra !== undefined) {
+      const message = `${name} is a function, so it takes args, not ${extra}`;
+      return fail(file, "params", locate(extra), message);
     }
-    if (typeof (target as Partial<Step> | undefined)?.run === "function") {
-      const { params: schema } = target as Step;
-      if (!schema) return ok(() => (target as Step).run(test, params));
-      const parsed = yield* attemptSync(() => schema.parse(params)).mapErr(
-        located(file, "params", step.location),
-      );
-      return ok(() => (target as Step).run(test, parsed));
+    if (!Object.hasOwn(params, "args")) return () => target.call(holder);
+    const { args } = params;
+    if (!Array.isArray(args)) {
+      return fail(file, "args", locate("args"), "args must be a list");
     }
-    return fail(
-      file,
-      step.id ?? "step",
-      step.location,
-      ref
-        ? `${name} is neither a function nor an object with a run method`
-        : "this step has no call, and there's no default",
+    return () => target.apply(holder, args);
+  }
+  if (typeof (target as Partial<Step> | undefined)?.run === "function") {
+    const { params: schema } = target as Step;
+    if (!schema) return () => (target as Step).run(test, params);
+    const parsed = await at(file, "params", step.location, async () =>
+      schema.parse(params),
     );
-  });
+    return () => (target as Step).run(test, parsed);
+  }
+  return fail(
+    file,
+    step.id ?? "step",
+    step.location,
+    ref
+      ? `${name} is neither a function nor an object with a run method`
+      : "this step has no call, and there's no default",
+  );
 }
 
-/** A `TypeError` with `message`, located at `location`. */
 function fail(
   file: string,
   label: string,
   location: Location,
   message: string,
-): Result<never, TypeError> {
-  return err(located(file, label, location)(new TypeError(message)));
+): Promise<never> {
+  return at(file, label, location, async () => {
+    throw new TypeError(message);
+  });
 }
 
 function replaceArrays(base: unknown, over: unknown): unknown {
@@ -270,93 +227,118 @@ function replaceArrays(base: unknown, over: unknown): unknown {
  * A `todo` expectation must not hold; its step has no output if the call
  * returned where a throw was expected, or the other way around.
  */
-function runStep(
+async function runStep(
   file: string,
   step: ParsedStep,
   invoke: () => unknown,
   checks: Checks,
   test: TestContext,
   disposeLater: DisposeLater,
-): Outcome<unknown> {
+): Promise<unknown> {
   const { expect = { throws: false, location: step.location } } = step;
   const { throws } = expect;
-  return safeTry(async function* () {
-    const outcome = await attempt(async () => {
-      const value = await invoke();
-      disposeLater(value);
-      return value;
-    });
-    if (
-      outcome.isErr() &&
-      (isSkip(outcome.error) || (throws === false && !expect.todo))
-    ) {
-      return err(
-        located(file, step.id ?? "step", step.location)(outcome.error),
-      );
-    }
-    const output = outcome.isOk() ? outcome.value : outcome.error;
-
-    const checked = attemptSync(() =>
-      throws !== undefined
-        ? checkThrow(outcome, throws, test)
-        : outcome.andThen((value) =>
-            checks.reduce<Result<void, unknown>>(
-              (passed, [kind, expected]) =>
-                passed.andThen(() => compare(kind, value, expected, test)),
-              ok(undefined),
-            ),
-          ),
-    )
-      .andThen((result) => result)
-      .mapErr(located(file, "expect", expect.location));
-    if (!expect.todo) return checked.map(() => output);
-    if (checked.isOk()) {
-      const holds = new Error("this expectation holds now, so remove todo");
-      return err(located(file, "todo", expect.todo)(holds));
-    }
-
-    const { line, column } = expect.todo;
-    const note = yield* attemptSync(
-      () => `${line}:${column}: ${firstLine(checked.error)}`,
-    );
-    yield* attempt(() => test.annotate(note, "todo"));
-    if (outcome.isOk() === !throws) return ok(output);
-    return ok(new NoOutput(outcome.isOk() ? "it didn't throw" : "it threw"));
+  const outcome = await attempt(async () => {
+    const value = await invoke();
+    disposeLater(value);
+    return value;
   });
+  if (
+    outcome.isErr() &&
+    (isSkip(outcome.error) || (throws === false && !expect.todo))
+  ) {
+    throw located(file, step.id ?? "step", step.location, outcome.error);
+  }
+  const output = outcome.isOk() ? outcome.value : outcome.error;
+
+  const checked = await at(file, "expect", expect.location, async () =>
+    throws === undefined
+      ? outcome.andThen((value) => checkValue(value, checks))
+      : checkThrow(outcome, throws),
+  );
+  if (!expect.todo) {
+    if (checked.isErr()) {
+      throw located(file, "expect", expect.location, checked.error);
+    }
+    return output;
+  }
+
+  if (checked.isOk()) {
+    const holds = new Error("this expectation holds now, so remove todo");
+    throw located(file, "todo", expect.todo, holds);
+  }
+  const { line, column } = expect.todo;
+  await test.annotate(`${line}:${column}: ${firstLine(checked.error)}`, "todo");
+  if (outcome.isOk() === !throws) return output;
+  return new NoOutput(outcome.isOk() ? "it didn't throw" : "it threw");
 }
 
-/** Whether `value` passes the `kind` check against `expected`. */
-function compare(
+/** What `fn` returned, or what it threw or rejected with. */
+function attempt<T>(fn: () => T): ResultAsync<Awaited<T>, unknown> {
+  return ResultAsync.fromThrowable(
+    async (): Promise<Awaited<T>> => await fn(),
+    (error) => error,
+  )();
+}
+
+/** A check that failed, shown with a diff of `actual` against `expected`. */
+class CheckFailed extends Error {
+  override name = "AssertionError";
+  readonly showDiff = true;
+
+  constructor(
+    message: string,
+    readonly actual: unknown,
+    readonly expected: unknown,
+  ) {
+    super(message);
+  }
+}
+
+/** The first of `checks` that `value` fails, if any. */
+function checkValue(value: unknown, checks: Checks): Result<void, Error> {
+  return checks.reduce<Result<void, Error>>(
+    (passed, [kind, expected]) =>
+      passed.andThen(() => check(kind, value, expected)),
+    ok(undefined),
+  );
+}
+
+function check(
   kind: (typeof CHECKS)[number],
   value: unknown,
   expected: unknown,
-  test: TestContext,
-): Result<void, unknown> {
+): Result<void, Error> {
   switch (kind) {
     case "equal":
-      return attemptSync(() => test.expect(value).toEqual(expected));
-    case "match":
-      return attemptSync(() =>
-        test.expect(value).toMatchObject(expected as object),
-      );
+      return deepEqual(value, expected);
+    case "match": {
+      if (equals(value, expected, [iterableEquality, subsetEquality])) {
+        return ok(undefined);
+      }
+      const { subset } = getObjectSubset(value, expected, []);
+      const message = `expected ${inspect(value)} to match object ${inspect(expected)}`;
+      return err(new CheckFailed(message, subset, expected));
+    }
     case "arrayEqualsUnordered":
       return Result.combine([unordered(value), unordered(expected)]).andThen(
-        ([actual, wanted]) =>
-          attemptSync(() => test.expect(actual).toEqual(wanted)),
+        ([actual, wanted]) => deepEqual(actual, wanted),
       );
   }
 }
 
+function deepEqual(value: unknown, expected: unknown): Result<void, Error> {
+  if (equals(value, expected, [iterableEquality])) return ok(undefined);
+  const message = `expected ${inspect(value)} to deeply equal ${inspect(expected)}`;
+  return err(new CheckFailed(message, value, expected));
+}
+
 /** `list`'s items in a fixed order, so lists with the same items compare equal. */
-function unordered(list: unknown): Result<Array<unknown>, unknown> {
+function unordered(list: unknown): Result<Array<unknown>, Error> {
   if (!Array.isArray(list)) {
-    return err(
-      new TypeError(
-        `arrayEqualsUnordered compares lists, not ${inspect(list)}`,
-      ),
-    );
+    const message = `arrayEqualsUnordered compares lists, not ${inspect(list)}`;
+    return err(new TypeError(message));
   }
-  return attemptSync(() => sortBy(list, [stringify]));
+  return ok(sortBy(list, [stringify]));
 }
 
 /** What a `todo` step gives later steps when it has no output. */
@@ -369,30 +351,29 @@ function firstLine(error: unknown): string {
   return String(message).split("\n")[0];
 }
 
+/** Whether `outcome` threw as `expected` says; what it threw if it shouldn't have. */
 function checkThrow(
   outcome: Result<unknown, unknown>,
   expected: ExpectedThrow,
-  test: TestContext,
 ): Result<void, unknown> {
   if (expected === false) return outcome.map(() => undefined);
   if (outcome.isOk()) {
-    return err(
-      new Error(
-        `expected the call to throw, but it returned ${inspect(outcome.value)}`,
-      ),
-    );
+    const message = `expected the call to throw, but it returned ${inspect(outcome.value)}`;
+    return err(new Error(message));
   }
   if (expected === true) return ok(undefined);
 
-  const error = outcome.error as { message?: unknown; name?: unknown };
-  return attemptSync(() => {
-    if (expected.message !== undefined) {
-      test.expect(String(error?.message ?? error)).toContain(expected.message);
-    }
-    if (expected.name !== undefined) {
-      test.expect(error?.name).toBe(expected.name);
-    }
-  });
+  const error = outcome.error as { message?: unknown; name?: unknown } | null;
+  const message = String(error?.message ?? error);
+  if (expected.message !== undefined && !message.includes(expected.message)) {
+    const text = `expected ${inspect(message)} to contain ${inspect(expected.message)}`;
+    return err(new CheckFailed(text, message, expected.message));
+  }
+  if (expected.name !== undefined && error?.name !== expected.name) {
+    const text = `expected ${inspect(error?.name)} to be ${inspect(expected.name)}`;
+    return err(new CheckFailed(text, error?.name, expected.name));
+  }
+  return ok(undefined);
 }
 
 interface Fixture extends ParsedFixture {
@@ -403,80 +384,74 @@ export interface Env {
   file: string;
   /** Each earlier step's output, by id. */
   outputs: Map<string, unknown>;
-  output(id: string, location: Location): Outcome<unknown>;
+  output(id: string, location: Location): Promise<unknown>;
 }
 
 /**
  * `expr` as plain data. A fixture is evaluated the first time it's referenced,
  * and every later reference in the test gets the same value.
  */
-export function evaluate(expr: Expr, env: Env): Outcome<unknown> {
-  return safeTry(async function* () {
-    switch (expr.kind) {
-      case "value":
-        return ok(expr.value);
-      case "map": {
-        const entries = [];
-        for (const [key, value] of expr.entries) {
-          entries.push([key, yield* evaluate(value, env)]);
-        }
-        return ok(Object.fromEntries(entries));
+export async function evaluate(expr: Expr, env: Env): Promise<unknown> {
+  switch (expr.kind) {
+    case "value":
+      return expr.value;
+    case "map": {
+      const entries = [];
+      for (const [key, value] of expr.entries) {
+        entries.push([key, await evaluate(value, env)]);
       }
-      case "array": {
-        const items = [];
-        for (const item of expr.items) {
-          items.push(yield* evaluate(item, env));
-        }
-        return ok(items);
-      }
-      case "from": {
-        let value = yield* env.output(expr.id, expr.location);
-        if (value instanceof NoOutput) {
-          const message = `${expr.id} has no output: ${value.reason}, and its expect is todo`;
-          return fail(env.file, "from", expr.location, message);
-        }
-        for (const [index, key] of expr.path.entries()) {
-          if (value === null || value === undefined) {
-            const path = [expr.id, ...expr.path.slice(0, index)].join(".");
-            const message = `${path} is ${value}, so it has no ${key}`;
-            return fail(env.file, "from", expr.location, message);
-          }
-          const holder = value;
-          value = yield* attemptSync(
-            () => (holder as Record<string, unknown>)[key],
-          ).mapErr(located(env.file, "from", expr.location));
-        }
-        return ok(value);
-      }
+      return Object.fromEntries(entries);
     }
-  });
+    case "array": {
+      const items = [];
+      for (const item of expr.items) {
+        items.push(await evaluate(item, env));
+      }
+      return items;
+    }
+    case "from": {
+      let value = await env.output(expr.id, expr.location);
+      if (value instanceof NoOutput) {
+        const message = `${expr.id} has no output: ${value.reason}, and its expect is todo`;
+        return at(env.file, "from", expr.location, async () => {
+          throw new TypeError(message);
+        });
+      }
+      for (const [index, key] of expr.path.entries()) {
+        if (value === null || value === undefined) {
+          const path = [expr.id, ...expr.path.slice(0, index)].join(".");
+          return at(env.file, "from", expr.location, async () => {
+            throw new TypeError(`${path} is ${value}, so it has no ${key}`);
+          });
+        }
+        value = (value as Record<string, unknown>)[key];
+      }
+      return value;
+    }
+  }
 }
 
 function environment(
   file: string,
   fixtures: Map<string, ParsedFixture>,
-  run: (fixture: Fixture, env: Env) => Outcome<unknown>,
+  run: (fixture: Fixture, env: Env) => Promise<unknown>,
 ): Env {
-  const values = new Map<string, Outcome<unknown>>();
+  const values = new Map<string, Promise<unknown>>();
   const envFor = (reader?: Fixture): Env => {
     const outputs = new Map<string, unknown>();
     return {
       file,
       outputs,
-      output: (id, location) => {
-        if (outputs.has(id)) return okAsync(outputs.get(id));
+      output: async (id, location) => {
+        if (outputs.has(id)) return outputs.get(id);
         const fixture = fixtures.get(id);
         if (!fixture) {
           const message = `no earlier step or fixture has id ${id}`;
-          return errAsync(
-            located(file, "from", location)(new TypeError(message)),
-          );
+          return fail(file, "from", location, message);
         }
         if (reader && fixture.ordinal >= reader.ordinal) {
           const message = `fixture ${reader.id} can only use the fixtures above it, not ${id}`;
-          return errAsync(
-            located(file, "from", location)(new TypeError(message)),
-          );
+          return fail(file, "from", location, message);
         }
         let value = values.get(id);
         if (!value) {
@@ -500,28 +475,22 @@ function isSkip(error: unknown): boolean {
 function resolve(
   modules: Modules,
   { module, export: name, properties }: ModuleRef,
-): Result<{ target: unknown; holder: unknown }, unknown> {
+): { target: unknown; holder: unknown } {
   let holder: unknown;
   let target: unknown = modules[module]?.[name];
   let path = `${module}#${name}`;
   for (const property of properties) {
     if (target == null) {
-      return err(
-        new TypeError(`${path} is ${target}, so it has no ${property}`),
-      );
+      throw new TypeError(`${path} is ${target}, so it has no ${property}`);
     }
     holder = target;
-    const read = attemptSync(
-      () => (holder as Record<string, unknown>)[property],
-    );
-    if (read.isErr()) return err(read.error);
-    target = read.value;
+    target = (holder as Record<string, unknown>)[property];
     path += `.${property}`;
   }
   if (properties.length > 0 && target === undefined) {
-    return err(new TypeError(`${path} is undefined`));
+    throw new TypeError(`${path} is undefined`);
   }
-  return ok({ target, holder });
+  return { target, holder };
 }
 
 function disposerOf(value: unknown): (() => unknown) | undefined {
@@ -536,20 +505,32 @@ function disposerOf(value: unknown): (() => unknown) | undefined {
 
 const self = [import.meta.url, fileURLToPath(import.meta.url)];
 
-/** Adds the YAML location to `error`'s stack, and gives `error` back. */
-function located(
+/** Adds the YAML location to the stack of what `body` throws. */
+async function at<T>(
   file: string,
   label: string,
   location: Location,
-): <E>(error: E) => E {
-  return (error) => {
-    if (error instanceof Error && error.stack) {
-      const frame = `    at ${label} (${file}:${location.line}:${location.column})`;
-      const stack = insertCallerFrame(error.stack, frame, self);
-      attemptSync(() => (error.stack = stack));
-    }
-    return error;
-  };
+  body: () => Promise<T>,
+): Promise<T> {
+  try {
+    return await body();
+  } catch (error) {
+    throw located(file, label, location, error);
+  }
+}
+
+/** `error`, with the YAML location added to its stack. */
+function located<E>(
+  file: string,
+  label: string,
+  location: Location,
+  error: E,
+): E {
+  if (error instanceof Error && error.stack) {
+    const frame = `    at ${label} (${file}:${location.line}:${location.column})`;
+    error.stack = insertCallerFrame(error.stack, frame, self);
+  }
+  return error;
 }
 
 /** Restores the whole env, so writes a step makes are undone too. */

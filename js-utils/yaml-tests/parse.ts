@@ -86,18 +86,14 @@ const EnvSchema = z.record(
   z.string({ message: "env values are strings or null; quote it" }).nullable(),
 );
 
-export const StepSchema = z
-  .object({
-    id: z
-      .string()
-      .regex(ID, "a step id is letters, digits, _ and -")
-      .optional(),
-    call: z.string().min(1).optional(),
-    args: z.unknown().optional(),
-    params: z.unknown().optional(),
-    expect: z.unknown().optional(),
-  })
-  .strict();
+export const StepSchema = z.object({
+  id: z.string().regex(ID, "a step id is letters, digits, _ and -").optional(),
+  call: z.string().min(1).optional(),
+  value: z.unknown().optional(),
+  args: z.unknown().optional(),
+  params: z.unknown().optional(),
+  expect: z.unknown().optional(),
+});
 
 const DefaultsSchema = z
   .object({
@@ -138,11 +134,6 @@ const TestFields = z.object({
 const TestSchema = TestFields.extend({
   steps: z.array(z.unknown()).nonempty(),
 }).strict();
-
-/** A one-step test, with the step's keys beside the test's. */
-const InlineTestSchema = TestFields.extend(
-  StepSchema.omit({ id: true }).shape,
-).strict();
 
 const STEP_KEYS = Object.keys(StepSchema.shape);
 const EXPECTATIONS = ["equal", "match", "arrayEqualsUnordered", "throws"];
@@ -386,8 +377,26 @@ function parseStep(
   scope: Scope,
 ): ParsedStep {
   const fields: Read<typeof StepSchema> = isNode(step)
-    ? ctx.reader.expectShape(step, "a step", StepSchema)
-    : ctx.reader.readShape(step, "a test", InlineTestSchema);
+    ? ctx.reader.expectShape(step, "a step", StepSchema.strict())
+    : ctx.reader.readShape(step, "a test", StepSchema);
+
+  const loc = fields[LOCATION];
+  if (fields.args && fields.params) {
+    ctx.reader.fail(loc, `args and params can't be set at the same time`);
+  }
+
+  if (fields.value) {
+    const other = (["call", "args", "params"] as const).find(
+      (key) => fields[key] !== undefined,
+    );
+    if (other)
+      ctx.reader.fail(loc, `value doesn't work with args, call, or params`);
+  }
+  const [{ params, value }, uses] = collecting(ctx, () => ({
+    value: fields.value && parseExpr(ctx, fields.value, scope),
+    params: parseParams(ctx, fields, scope),
+  }));
+
   return {
     ...parseInput(ctx, fields, scope, "a step"),
     id: fields.id,

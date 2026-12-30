@@ -93,6 +93,7 @@
     "idb": "^8.0.0",
     "idb-keyval": "^6.2.1",
     "lodash": "^4.17.21",
+    "neverthrow": "^8.2.0",
     "sql-template-tag": "^5.0.0",
     "uuid": "^14.0.0",
     "yaml": "^2.9.1",
@@ -101,7 +102,8 @@
   },
   "peerDependencies": {
     "pg": "^8.0.0",
-    "vitest": "^4.0.0"
+    "vitest": "^4.0.0",
+    "@vitest/expect": "^4.0.0"
   },
   "peerDependenciesMeta": {
     "pg": {
@@ -109,12 +111,16 @@
     },
     "vitest": {
       "optional": true
+    },
+    "@vitest/expect": {
+      "optional": true
     }
   },
   "devDependencies": {
     "@types/lodash": "^4.17.0",
     "@types/pg": "^8.11.0",
     "@types/uuid": "^9.0.2",
+    "@vitest/expect": "4.1.8",
     "pg": "^8.13.0",
     "typescript": "^5.7.3",
     "vitest": "^4.1.8"

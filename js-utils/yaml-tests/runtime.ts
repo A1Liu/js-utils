@@ -2,7 +2,14 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { inspect } from "node:util";
 import { isPlainObject, mergeWith, sortBy } from "es-toolkit";
+import {
+  equals,
+  getObjectSubset,
+  iterableEquality,
+  subsetEquality,
+} from "@vitest/expect";
 import stringify from "fast-json-stable-stringify";
+import { err, ok, Result, ResultAsync } from "neverthrow";
 import { beforeAll, test, type TestContext } from "vitest";
 import type { Expr, ModuleRef, ParsedFixture } from "./expr.js";
 import {
@@ -230,56 +237,108 @@ async function runStep(
 ): Promise<unknown> {
   const { expect = { throws: false, location: step.location } } = step;
   const { throws } = expect;
-  const outcome = await at(file, step.id ?? "step", step.location, async () => {
-    try {
-      const value = await invoke();
-      disposeLater(value);
-      return { ok: true, value };
-    } catch (error) {
-      if (isSkip(error) || (throws === false && !expect.todo)) throw error;
-      return { ok: false, value: error };
-    }
+  const outcome = await attempt(async () => {
+    const value = await invoke();
+    disposeLater(value);
+    return value;
   });
+  if (
+    outcome.isErr() &&
+    (isSkip(outcome.error) || (throws === false && !expect.todo))
+  ) {
+    throw located(file, step.id ?? "step", step.location, outcome.error);
+  }
+  const output = outcome.isOk() ? outcome.value : outcome.error;
 
-  const check = () =>
-    at(file, "expect", expect.location, async () => {
-      if (throws !== undefined) return checkThrow(outcome, throws, test);
-      if (!outcome.ok) throw outcome.value;
-      for (const [kind, expected] of checks) {
-        if (kind === "equal") test.expect(outcome.value).toEqual(expected);
-        else if (kind === "match") {
-          test.expect(outcome.value).toMatchObject(expected as object);
-        } else {
-          test.expect(unordered(outcome.value)).toEqual(unordered(expected));
-        }
-      }
-    });
+  const checked = await at(file, "expect", expect.location, async () =>
+    throws === undefined
+      ? outcome.andThen((value) => checkValue(value, checks))
+      : checkThrow(outcome, throws),
+  );
   if (!expect.todo) {
-    await check();
-    return outcome.value;
+    if (checked.isErr()) {
+      throw located(file, "expect", expect.location, checked.error);
+    }
+    return output;
   }
 
-  try {
-    await check();
-  } catch (error) {
-    const { line, column } = expect.todo;
-    await test.annotate(`${line}:${column}: ${firstLine(error)}`, "todo");
-    if (outcome.ok === !throws) return outcome.value;
-    return new NoOutput(outcome.ok ? "it didn't throw" : "it threw");
+  if (checked.isOk()) {
+    const holds = new Error("this expectation holds now, so remove todo");
+    throw located(file, "todo", expect.todo, holds);
   }
-  return at(file, "todo", expect.todo, async () => {
-    throw new Error("this expectation holds now, so remove todo");
-  });
+  const { line, column } = expect.todo;
+  await test.annotate(`${line}:${column}: ${firstLine(checked.error)}`, "todo");
+  if (outcome.isOk() === !throws) return output;
+  return new NoOutput(outcome.isOk() ? "it didn't throw" : "it threw");
+}
+
+/** What `fn` returned, or what it threw or rejected with. */
+function attempt<T>(fn: () => T): ResultAsync<Awaited<T>, unknown> {
+  return ResultAsync.fromThrowable(
+    async (): Promise<Awaited<T>> => await fn(),
+    (error) => error,
+  )();
+}
+
+/** A check that failed, shown with a diff of `actual` against `expected`. */
+class CheckFailed extends Error {
+  override name = "AssertionError";
+  readonly showDiff = true;
+
+  constructor(
+    message: string,
+    readonly actual: unknown,
+    readonly expected: unknown,
+  ) {
+    super(message);
+  }
+}
+
+/** The first of `checks` that `value` fails, if any. */
+function checkValue(value: unknown, checks: Checks): Result<void, Error> {
+  return checks.reduce<Result<void, Error>>(
+    (passed, [kind, expected]) =>
+      passed.andThen(() => check(kind, value, expected)),
+    ok(undefined),
+  );
+}
+
+function check(
+  kind: (typeof CHECKS)[number],
+  value: unknown,
+  expected: unknown,
+): Result<void, Error> {
+  switch (kind) {
+    case "equal":
+      return deepEqual(value, expected);
+    case "match": {
+      if (equals(value, expected, [iterableEquality, subsetEquality])) {
+        return ok(undefined);
+      }
+      const { subset } = getObjectSubset(value, expected, []);
+      const message = `expected ${inspect(value)} to match object ${inspect(expected)}`;
+      return err(new CheckFailed(message, subset, expected));
+    }
+    case "arrayEqualsUnordered":
+      return Result.combine([unordered(value), unordered(expected)]).andThen(
+        ([actual, wanted]) => deepEqual(actual, wanted),
+      );
+  }
+}
+
+function deepEqual(value: unknown, expected: unknown): Result<void, Error> {
+  if (equals(value, expected, [iterableEquality])) return ok(undefined);
+  const message = `expected ${inspect(value)} to deeply equal ${inspect(expected)}`;
+  return err(new CheckFailed(message, value, expected));
 }
 
 /** `list`'s items in a fixed order, so lists with the same items compare equal. */
-function unordered(list: unknown): Array<unknown> {
+function unordered(list: unknown): Result<Array<unknown>, Error> {
   if (!Array.isArray(list)) {
-    throw new TypeError(
-      `arrayEqualsUnordered compares lists, not ${inspect(list)}`,
-    );
+    const message = `arrayEqualsUnordered compares lists, not ${inspect(list)}`;
+    return err(new TypeError(message));
   }
-  return sortBy(list, [stringify]);
+  return ok(sortBy(list, [stringify]));
 }
 
 /** What a `todo` step gives later steps when it has no output. */
@@ -292,29 +351,29 @@ function firstLine(error: unknown): string {
   return String(message).split("\n")[0];
 }
 
+/** Whether `outcome` threw as `expected` says; what it threw if it shouldn't have. */
 function checkThrow(
-  outcome: { ok: boolean; value: unknown },
+  outcome: Result<unknown, unknown>,
   expected: ExpectedThrow,
-  test: TestContext,
-): void {
-  if (expected === false) {
-    if (!outcome.ok) throw outcome.value;
-    return;
+): Result<void, unknown> {
+  if (expected === false) return outcome.map(() => undefined);
+  if (outcome.isOk()) {
+    const message = `expected the call to throw, but it returned ${inspect(outcome.value)}`;
+    return err(new Error(message));
   }
-  if (outcome.ok) {
-    throw new Error(
-      `expected the call to throw, but it returned ${inspect(outcome.value)}`,
-    );
-  }
-  if (expected === true) return;
+  if (expected === true) return ok(undefined);
 
-  const error = outcome.value as { message?: unknown; name?: unknown };
-  if (expected.message !== undefined) {
-    test.expect(String(error?.message ?? error)).toContain(expected.message);
+  const error = outcome.error as { message?: unknown; name?: unknown } | null;
+  const message = String(error?.message ?? error);
+  if (expected.message !== undefined && !message.includes(expected.message)) {
+    const text = `expected ${inspect(message)} to contain ${inspect(expected.message)}`;
+    return err(new CheckFailed(text, message, expected.message));
   }
-  if (expected.name !== undefined) {
-    test.expect(error?.name).toBe(expected.name);
+  if (expected.name !== undefined && error?.name !== expected.name) {
+    const text = `expected ${inspect(error?.name)} to be ${inspect(expected.name)}`;
+    return err(new CheckFailed(text, error?.name, expected.name));
   }
+  return ok(undefined);
 }
 
 interface Fixture extends ParsedFixture {
@@ -456,12 +515,22 @@ async function at<T>(
   try {
     return await body();
   } catch (error) {
-    if (error instanceof Error && error.stack) {
-      const frame = `    at ${label} (${file}:${location.line}:${location.column})`;
-      error.stack = insertCallerFrame(error.stack, frame, self);
-    }
-    throw error;
+    throw located(file, label, location, error);
   }
+}
+
+/** `error`, with the YAML location added to its stack. */
+function located<E>(
+  file: string,
+  label: string,
+  location: Location,
+  error: E,
+): E {
+  if (error instanceof Error && error.stack) {
+    const frame = `    at ${label} (${file}:${location.line}:${location.column})`;
+    error.stack = insertCallerFrame(error.stack, frame, self);
+  }
+  return error;
 }
 
 /** Restores the whole env, so writes a step makes are undone too. */

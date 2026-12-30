@@ -1,5 +1,5 @@
 tests:
   - name: a
     call: ./m.ts
-    exepct: { passes: true }
+    exepct: { throws: false }
 expect: { throws: "an-unknown-key.yaml:4:13: a test doesn't take exepct" }

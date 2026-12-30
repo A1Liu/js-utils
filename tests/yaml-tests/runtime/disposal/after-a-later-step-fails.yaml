@@ -11,6 +11,6 @@ expect:
         name: Error
         message: failed
         at:
-          - expect 5:9
+          - step 5:9
       log:
         - dispose first

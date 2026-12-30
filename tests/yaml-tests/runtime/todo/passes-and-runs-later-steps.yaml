@@ -12,7 +12,7 @@ tests:
   - name: a call throws instead of returning
     steps: [{ call: ../../cases.ts#fail, expect: { todo: true, equal: 1 } }, *after]
   - name: a call still throws
-    steps: [{ call: ../../cases.ts#fail, expect: { todo: true, passes: true } }, *after]
+    steps: [{ call: ../../cases.ts#fail, expect: { todo: true, throws: false } }, *after]
   - name: a call throws something else
     steps: [{ call: ../../cases.ts#fail, expect: { todo: true, throws: other } }, *after]
   - name: a call doesn't throw yet

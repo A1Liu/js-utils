@@ -419,7 +419,7 @@ function parseExpect(
   if (keys.length === 0 || keys.some((key) => !EXPECTATIONS.includes(key))) {
     return reader.fail(
       location,
-      "expect takes equal, match, arrayEqualsUnordered, throws",
+      "expect takes equal, match, arrayEqualsUnordered and throws",
     );
   }
   const throws = entries.get("throws");

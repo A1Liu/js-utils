@@ -240,17 +240,14 @@ async function runStep(
   disposeLater: DisposeLater,
 ): Promise<unknown> {
   const { expect = { throws: false, location: step.location } } = step;
-  const throws = expect?.throws;
+  const { throws } = expect;
   const outcome = await at(file, step.id ?? "step", step.location, async () => {
     try {
       const value = await invoke();
       disposeLater(value);
       return { ok: true, value };
     } catch (error) {
-      if (isSkip(error)) {
-        throw error;
-      }
-
+      if (isSkip(error) || (throws === false && !expect.todo)) throw error;
       return { ok: false, value: error };
     }
   });
@@ -278,7 +275,7 @@ async function runStep(
   } catch (error) {
     const { line, column } = expect.todo;
     await test.annotate(`${line}:${column}: ${firstLine(error)}`, "todo");
-    if (outcome.ok === (throws === undefined)) return outcome.value;
+    if (outcome.ok === !throws) return outcome.value;
     return new NoOutput(outcome.ok ? "it didn't throw" : "it threw");
   }
   return at(file, "todo", expect.todo, async () => {
@@ -314,20 +311,16 @@ function checkThrow(
   expected: ExpectedThrow,
   test: TestContext,
 ): void {
-  if (outcome.ok !== !!expected) {
+  if (expected === false) {
+    if (!outcome.ok) throw outcome.value;
     return;
   }
-
-  switch (expected) {
-    case true:
-      throw new Error(
-        `expected the call to throw, but it returned ${inspect(outcome.value)}`,
-      );
-
-    case false: {
-      throw outcome.value;
-    }
+  if (outcome.ok) {
+    throw new Error(
+      `expected the call to throw, but it returned ${inspect(outcome.value)}`,
+    );
   }
+  if (expected === true) return;
 
   const error = outcome.value as { message?: unknown; name?: unknown };
   if (expected.message !== undefined) {

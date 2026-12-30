@@ -8,7 +8,7 @@ tests:
   - name: returned
     steps: [{ id: s, call: ../../cases.ts#add, expect: { todo: true, throws: true } }, *use]
   - name: threw, expected to pass
-    steps: [{ id: s, call: ../../cases.ts#fail, expect: { todo: true, passes: true } }, *use]
+    steps: [{ id: s, call: ../../cases.ts#fail, expect: { todo: true, throws: false } }, *use]
 expect:
   match:
     threw: &threw

@@ -1,5 +1,5 @@
 fixtures:
-  captured: !call { call: ../../cases.ts#capture }
+  captured: { call: ../../cases.ts#capture }
 defaults:
   tests: { params: { file: 1 } }
   calls: { ../../cases.ts#capture: { params: { call: 1 } } }

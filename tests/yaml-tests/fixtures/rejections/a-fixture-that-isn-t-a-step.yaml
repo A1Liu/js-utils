@@ -1,4 +1,4 @@
 fixtures:
-  f: !call { args: [] }
+  db: ./db.ts#open
 tests: [{ name: t, steps: [{ call: ./m.ts }] }]
 expect: { throws: true }

@@ -7,8 +7,8 @@ describe("parseYamlTests", () => {
   it("parses fixtures in order, with the ones each step uses", () => {
     const { fixtures, tests } = parse(`
 fixtures:
-  a: !call { call: ./m.ts#f }
-  b: !call { call: ./m.ts#g, args: [!from a.x] }
+  a: { call: ./m.ts#f }
+  b: { call: ./m.ts#g, args: [!from a.x] }
 defaults:
   calls: { ./m.ts#h: { params: { a: !from a } } }
 tests:
@@ -22,8 +22,8 @@ tests:
 
     expect([...fixtures.keys()]).toEqual(["a", "b"]);
     expect(fixtures.get("b")).toMatchObject({
-      kind: "call",
-      step: { call: { module: "./m.ts", export: "g" }, uses: ["a"] },
+      call: { module: "./m.ts", export: "g" },
+      uses: ["a"],
     });
     expect(tests[0].steps.map(({ uses }) => uses)).toEqual([[], ["b"]]);
   });

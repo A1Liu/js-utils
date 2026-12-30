@@ -1,6 +1,6 @@
 fixtures:
-  a: !call { call: ./mock.ts#open, args: [a] }
-  b: !call { call: ./mock.ts#open, args: [b] }
+  a: { call: ./mock.ts#open, args: [a] }
+  b: { call: ./mock.ts#open, args: [b] }
 defaults:
   tests:
     params: { db: !from a }

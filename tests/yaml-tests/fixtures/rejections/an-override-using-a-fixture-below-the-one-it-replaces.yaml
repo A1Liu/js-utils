@@ -1,3 +1,3 @@
-fixtures: { a: 1, b: 2 }
-tests: [{ name: t, overrides: { a: !from b }, steps: [{ call: ./m.ts }] }]
+fixtures: { a: { value: 1 }, b: { value: 2 } }
+tests: [{ name: t, overrides: { a: { value: !from b } }, steps: [{ call: ./m.ts }] }]
 expect: { throws: true }

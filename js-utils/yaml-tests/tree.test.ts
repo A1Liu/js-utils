@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import { LineCounter, parseDocument, type Node } from "yaml";
 import { z } from "zod";
 import {
-  callTag,
   fromTag,
   LOCATION,
   TreeReader,
@@ -15,7 +14,7 @@ const read = (source: string) => {
   const doc = parseDocument(source, {
     merge: true,
     lineCounter,
-    customTags: [callTag, fromTag],
+    customTags: [fromTag],
   });
   const reader = new TreeReader("x.yaml", doc, lineCounter);
   const root = reader.expectMap(doc.contents as Node, "root");

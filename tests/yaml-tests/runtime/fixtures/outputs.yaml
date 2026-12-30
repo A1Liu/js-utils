@@ -1,7 +1,7 @@
 fixtures:
-  plain: !call { call: ../../cases.ts#notDisposable }
-  opened: !call { call: ../../cases.ts#open, args: [fixture] }
-  bad: !call { call: ../../cases.ts#fail }
+  plain: { call: ../../cases.ts#notDisposable }
+  opened: { call: ../../cases.ts#open, args: [fixture] }
+  bad: { call: ../../cases.ts#fail }
 tests:
   - name: passes on one that isn't disposable
     steps: [{ call: ../../cases.ts#id, args: [!from plain], expect: { equal: {} } }]

@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { inspect } from "node:util";
 import stringify from "fast-json-stable-stringify";
 import { test, type TestContext } from "vitest";
-import type { Expr, ExprCall, ModuleRef } from "./expr.js";
+import type { Expr, ModuleRef } from "./expr.js";
 import {
   parseYamlTests,
   type ExpectedThrow,
@@ -82,12 +82,12 @@ export async function runTest(
     }
     return runStep(file, step, invoke, checks, test, disposeLater);
   };
-  // A fixture's `!call` gets its call's defaults, but not `defaults.tests`,
-  // so `tests: { params: { db: !from db } }` can't hand `db` to itself.
+  // A fixture gets its call's defaults, but not `defaults.tests`, so
+  // `tests: { params: { db: !from db } }` can't hand `db` to itself.
   const testFixtures = new Map([...fixtures, ...spec.overrides]);
-  const env = environment(file, testFixtures, ({ step }) =>
+  const env = environment(file, (name) =>
     execute(
-      { ...step, id: "call" },
+      { ...testFixtures.get(name)!, id: name },
       { uses: [], location: defaults.tests.location },
     ),
   );
@@ -130,6 +130,10 @@ async function prepare(
   test: TestContext,
 ): Promise<() => unknown> {
   const { file } = env;
+  if (step.value) {
+    const value = await evaluate(step.value, env);
+    return () => value;
+  }
   const ref = step.call ?? testDefaults.call;
   const callDefaults = ref && calls.get(refKey(ref));
   const sources: Array<{ expr: Expr; params: Record<string, unknown> }> = [];
@@ -335,10 +339,8 @@ export interface Env {
   file: string;
   /** Each earlier step's output, by id. */
   outputs: Map<string, unknown>;
-  /** A fixture's value, evaluated the first time it's needed. */
+  /** A fixture's output, from its step's first run in the test. */
   fixture(name: string): Promise<unknown>;
-  /** What a `!call` returns. */
-  call(expr: ExprCall): Promise<unknown>;
 }
 
 /**
@@ -363,8 +365,6 @@ export async function evaluate(expr: Expr, env: Env): Promise<unknown> {
       }
       return items;
     }
-    case "call":
-      return env.call(expr);
     case "from": {
       let value = env.outputs.has(expr.id)
         ? env.outputs.get(expr.id)
@@ -389,27 +389,24 @@ export async function evaluate(expr: Expr, env: Env): Promise<unknown> {
   }
 }
 
-/** Evaluates each fixture once for this test, the first time it's needed. */
+/** Runs each fixture's step once for this test, the first time it's needed. */
 function environment(
   file: string,
-  fixtures: ReadonlyMap<string, Expr>,
-  call: (expr: ExprCall) => Promise<unknown>,
+  run: (name: string) => Promise<unknown>,
 ): Env {
   const values = new Map<string, Promise<unknown>>();
-  const env: Env = {
+  return {
     file,
     outputs: new Map(),
     fixture: (name) => {
       let value = values.get(name);
       if (!value) {
-        value = evaluate(fixtures.get(name)!, env);
+        value = run(name);
         values.set(name, value);
       }
       return value;
     },
-    call,
   };
-  return env;
 }
 
 /** Whether `error` is what `context.skip()` throws to stop a test. */

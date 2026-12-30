@@ -1,6 +1,6 @@
 fixtures:
-  a: { x: 1 }
-  b: !call { call: ../../cases.ts#id, args: [!from a.x] }
+  a: { value: { x: 1 } }
+  b: { call: ../../cases.ts#id, args: [!from a.x] }
 tests:
   - name: t
     steps: [{ call: ../../cases.ts#id, args: [!from b], expect: { equal: 1 } }]

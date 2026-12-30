@@ -11,18 +11,17 @@ import {
   ID,
   INPUT,
   parseExpr,
+  parseFixture,
   parseFixtures,
   parseInput,
+  STEP_INPUT,
   type Expr,
-  type ExprCall,
   type ModuleRef,
   type ParseContext,
   type ParsedInput,
   type Scope,
 } from "./expr.js";
 import {
-  CALL,
-  callTag,
   FROM,
   fromTag,
   LOCATION,
@@ -58,15 +57,15 @@ export interface ParsedTest {
   name: string;
   mode: "run" | "skip" | "only";
   env: Record<string, string | null>;
-  /** Fixture values this test uses instead of the file's. */
-  overrides: Map<string, Expr>;
+  /** Fixture steps this test runs instead of the file's. */
+  overrides: Map<string, ParsedInput>;
   steps: Array<ParsedStep>;
   location: Location;
 }
 
 /**
  * What a test step's call and params default to, then per call, by
- * `module#export.property...`, defaults merged after those, `!call`s included.
+ * `module#export.property...`, defaults merged after those, fixtures included.
  */
 export interface ParsedDefaults {
   tests: ParsedInput;
@@ -74,8 +73,8 @@ export interface ParsedDefaults {
 }
 
 export interface ParsedFile {
-  /** In the file's order, so each can use the ones above it. */
-  fixtures: Map<string, Expr>;
+  /** Steps in the file's order, so each can use the ones above it. */
+  fixtures: Map<string, ParsedInput>;
   defaults: ParsedDefaults;
   tests: Array<ParsedTest>;
   /** Whether the file's tests run at the same time. */
@@ -113,7 +112,7 @@ const FILE = z.object({
   defaults: DEFAULTS.optional(),
   tests: z.array(z.unknown()).nonempty(),
 });
-const STEP = INPUT.extend({
+const STEP = STEP_INPUT.extend({
   id: z.string().regex(ID, "a step id is letters, digits, _ and -").optional(),
   expect: z.unknown().optional(),
 }).strict();
@@ -148,7 +147,7 @@ export function parseYamlTests(source: string, file: string): ParsedFile {
   const doc = parseDocument(source, {
     merge: true,
     lineCounter,
-    customTags: [callTag, fromTag],
+    customTags: [fromTag],
   });
   if (doc.errors.length > 0) {
     throw new YamlTestsError(`${file}: ${doc.errors[0].message}`);
@@ -160,11 +159,9 @@ export function parseYamlTests(source: string, file: string): ParsedFile {
     const [{ line, col } = { line: 0, col: 0 }] = unknownTag.linePos ?? [];
     const tag = /Unresolved tag: (\S+)/.exec(unknownTag.message)?.[1];
     const message =
-      tag === CALL
-        ? `${CALL} takes a step: call, and args or params`
-        : tag === FROM
-          ? `${FROM} takes a step id or fixture name`
-          : `unknown tag ${tag}; YAML tests take ${CALL} and ${FROM}`;
+      tag === FROM
+        ? `${FROM} takes a step id or fixture name`
+        : `unknown tag ${tag}; YAML tests take ${FROM}`;
     throw new YamlTestsError(`${file}:${line}:${col}: ${message}`);
   }
   if (!doc.contents) throw new YamlTestsError(`${file}: the file is empty`);
@@ -185,7 +182,7 @@ export function parseYamlTests(source: string, file: string): ParsedFile {
 
   const fixtures = root.fixtures
     ? parseFixtures(ctx, root.fixtures)
-    : new Map<string, Expr>();
+    : new Map<string, ParsedInput>();
   const defaults = parseDefaults(
     ctx,
     root.defaults ?? { [LOCATION]: root[LOCATION] },
@@ -196,35 +193,34 @@ export function parseYamlTests(source: string, file: string): ParsedFile {
 
   // A fixture, or a test's override of one, only uses the fixtures above it,
   // so none waits on itself.
-  const fixtureCalls: Array<ExprCall> = [];
   const definitions = [
     ...fixtures,
     ...parsed.flatMap(({ overrides }) => [...overrides]),
   ];
-  for (const [name, expr] of definitions) {
+  for (const [name, { call, location }] of definitions) {
     const above = new Set(names.slice(0, names.indexOf(name)));
-    for (const call of callsIn(expr)) {
-      fixtureCalls.push(call);
-      const missing = defaults.calls
-        .get(refKey(call.step.call))
-        ?.uses.find((id) => !above.has(id));
-      if (missing !== undefined) {
-        reader.fail(
-          call.location,
-          `fixture ${name} uses ${missing} through defaults.calls, which isn't above it`,
-        );
-      }
+    const missing =
+      call &&
+      defaults.calls.get(refKey(call))?.uses.find((id) => !above.has(id));
+    if (missing) {
+      reader.fail(
+        location,
+        `fixture ${name} uses ${missing} through defaults.calls, which isn't above it`,
+      );
     }
   }
 
-  const called = new Set([
-    ...parsed.flatMap(({ steps }) =>
-      steps.flatMap(({ call = defaults.tests.call }) =>
-        call ? [refKey(call)] : [],
-      ),
+  const testCalls = parsed.flatMap(({ steps }) =>
+    steps.map(({ call, value }) =>
+      value ? undefined : (call ?? defaults.tests.call),
     ),
-    ...fixtureCalls.map(({ step }) => refKey(step.call)),
-  ]);
+  );
+  const fixtureCalls = definitions.map(([, { call }]) => call);
+  const called = new Set(
+    [...testCalls, ...fixtureCalls].flatMap((call) =>
+      call ? [refKey(call)] : [],
+    ),
+  );
   for (const [key, { location }] of defaults.calls) {
     if (!called.has(key)) reader.fail(location, `no step calls ${key}`);
   }
@@ -251,20 +247,6 @@ export function parseYamlTests(source: string, file: string): ParsedFile {
     concurrent,
     modules: [...modules],
   };
-}
-
-/** The `!call`s in `expr`, outermost first. */
-function callsIn(expr: Expr): Array<ExprCall> {
-  switch (expr.kind) {
-    case "call":
-      return [expr, ...(expr.step.params ? callsIn(expr.step.params) : [])];
-    case "map":
-      return [...expr.entries.values()].flatMap(callsIn);
-    case "array":
-      return expr.items.flatMap(callsIn);
-    default:
-      return [];
-  }
 }
 
 function parseDefaults(
@@ -369,15 +351,15 @@ function readTest(
   return { fields, steps: [map], location };
 }
 
-/** Each override, parsed where only the fixtures above the one it replaces are in scope. */
+/** Each override's step, parsed where only the fixtures above the one it replaces are in scope. */
 function parseOverrides(
   ctx: ParseContext,
   values: Map<string, Node>,
   fixtures: Array<string>,
-): Map<string, Expr> {
+): Map<string, ParsedInput> {
   const { reader } = ctx;
   const all = ctx.fixtures;
-  const overrides = new Map<string, Expr>();
+  const overrides = new Map<string, ParsedInput>();
   for (const [name, value] of values) {
     const index = fixtures.indexOf(name);
     if (index < 0) {
@@ -385,7 +367,7 @@ function parseOverrides(
     }
     ctx.fixtures = new Set(fixtures.slice(0, index));
     try {
-      overrides.set(name, parseExpr(ctx, value, "fixtures"));
+      overrides.set(name, parseFixture(ctx, name, value));
     } finally {
       ctx.fixtures = all;
     }

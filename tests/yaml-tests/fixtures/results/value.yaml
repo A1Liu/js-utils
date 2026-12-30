@@ -11,6 +11,6 @@ expect:
         kind: map
         entries: { lead: { kind: from, id: user, path: [], location: "3:32" } }
         location: "3:18"
-      uses: [user]
+      ordinal: 1
       location: "3:9"
   - { at: modules, equal: [./m.ts] }

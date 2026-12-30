@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { inspect } from "node:util";
+import { isPlainObject, sortBy } from "es-toolkit";
 import stringify from "fast-json-stable-stringify";
 import { test, type TestContext } from "vitest";
 import type { Expr, ExprCall, ModuleRef } from "./expr.js";
@@ -204,7 +205,10 @@ function fail(
   });
 }
 
-/** `over` on top of `base`, combining plain objects at every level. */
+/**
+ * `over` on top of `base`, combining plain objects at every level. Unlike
+ * es-toolkit's merges, an `undefined` in `over` replaces what's in `base`.
+ */
 function merge(base: unknown, over: unknown): unknown {
   if (!isPlainObject(base) || !isPlainObject(over)) return over;
   const keys = new Set([...Object.keys(base), ...Object.keys(over)]);
@@ -218,12 +222,6 @@ function merge(base: unknown, over: unknown): unknown {
           : over[key],
     ]),
   );
-}
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== "object" || value === null) return false;
-  const proto = Object.getPrototypeOf(value);
-  return proto === Object.prototype || proto === null;
 }
 
 /**
@@ -290,10 +288,7 @@ function unordered(list: unknown): Array<unknown> {
       `arrayEqualsUnordered compares lists, not ${inspect(list)}`,
     );
   }
-  return list
-    .map((item) => ({ item, key: stringify(item) }))
-    .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
-    .map(({ item }) => item);
+  return sortBy(list, [stringify]);
 }
 
 /** What a `todo` step gives later steps when it has no output. */

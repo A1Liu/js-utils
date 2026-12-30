@@ -3,8 +3,8 @@ import { fileURLToPath } from "node:url";
 import { inspect } from "node:util";
 import { isPlainObject, mergeWith, sortBy } from "es-toolkit";
 import stringify from "fast-json-stable-stringify";
-import { test, type TestContext } from "vitest";
-import type { Expr, ModuleRef } from "./expr.js";
+import { beforeAll, test, type TestContext } from "vitest";
+import type { Expr, ModuleRef, ParsedFixture } from "./expr.js";
 import {
   parseYamlTests,
   type ExpectedThrow,
@@ -29,6 +29,7 @@ type Checks = Array<[(typeof CHECKS)[number], unknown]>;
 
 export function defineYamlTests(file: string, modules: Modules): void {
   const parsed = parseYamlTests(readFileSync(file, "utf8"), file);
+  if (parsed.concurrent) beforeAll(() => applyEnv(parsed.env));
   for (const spec of parsed.tests) {
     const options = {
       concurrent: parsed.concurrent,
@@ -52,13 +53,12 @@ export async function runTest(
     fixtures,
     defaults,
     concurrent,
-  }: Pick<ParsedFile, "fixtures" | "defaults" | "concurrent">,
+    env: fileEnv,
+  }: Pick<ParsedFile, "fixtures" | "defaults" | "concurrent" | "env">,
   modules: Modules,
   test: TestContext,
 ): Promise<void> {
-  // Tests that run at once don't set env, and restoring one's snapshot would
-  // undo what the others write.
-  const restoreEnv = concurrent ? () => {} : applyEnv(spec.env);
+  const restoreEnv = concurrent ? () => {} : applyEnv(fileEnv);
   const disposals = new Map<unknown, () => unknown>();
   const disposeLater: DisposeLater = (value) => {
     const dispose = disposerOf(value);
@@ -67,6 +67,7 @@ export async function runTest(
   };
   const execute = async (
     step: ParsedStep,
+    env: Env,
     testDefaults = defaults.tests,
   ): Promise<unknown> => {
     const invoke = await prepare(
@@ -86,17 +87,14 @@ export async function runTest(
   // A fixture gets its call's defaults, but not `defaults.tests`, so
   // `tests: { params: { db: !from db } }` can't hand `db` to itself.
   const testFixtures = new Map([...fixtures, ...spec.overrides]);
-  const env = environment(file, (name) =>
-    execute(
-      { ...testFixtures.get(name)!, id: name },
-      { uses: [], location: defaults.tests.location },
-    ),
+  const env = environment(file, testFixtures, (fixture, env) =>
+    execute(fixture, env, { location: defaults.tests.location }),
   );
 
   const errors: Array<unknown> = [];
   try {
     for (const step of spec.steps) {
-      const output = await execute(step);
+      const output = await execute(step, env);
       if (step.id !== undefined) env.outputs.set(step.id, output);
     }
   } catch (error) {
@@ -319,12 +317,15 @@ function checkThrow(
   }
 }
 
+interface Fixture extends ParsedFixture {
+  id: string;
+}
+
 export interface Env {
   file: string;
   /** Each earlier step's output, by id. */
   outputs: Map<string, unknown>;
-  /** A fixture's output, from its step's first run in the test. */
-  fixture(name: string): Promise<unknown>;
+  output(id: string, location: Location): Promise<unknown>;
 }
 
 /**
@@ -350,9 +351,7 @@ export async function evaluate(expr: Expr, env: Env): Promise<unknown> {
       return items;
     }
     case "from": {
-      let value = env.outputs.has(expr.id)
-        ? env.outputs.get(expr.id)
-        : await env.fixture(expr.id);
+      let value = await env.output(expr.id, expr.location);
       if (value instanceof NoOutput) {
         const message = `${expr.id} has no output: ${value.reason}, and its expect is todo`;
         return at(env.file, "from", expr.location, async () => {
@@ -373,24 +372,39 @@ export async function evaluate(expr: Expr, env: Env): Promise<unknown> {
   }
 }
 
-/** Runs each fixture's step once for this test, the first time it's needed. */
 function environment(
   file: string,
-  run: (name: string) => Promise<unknown>,
+  fixtures: Map<string, ParsedFixture>,
+  run: (fixture: Fixture, env: Env) => Promise<unknown>,
 ): Env {
   const values = new Map<string, Promise<unknown>>();
-  return {
-    file,
-    outputs: new Map(),
-    fixture: (name) => {
-      let value = values.get(name);
-      if (!value) {
-        value = run(name);
-        values.set(name, value);
-      }
-      return value;
-    },
+  const envFor = (reader?: Fixture): Env => {
+    const outputs = new Map<string, unknown>();
+    return {
+      file,
+      outputs,
+      output: async (id, location) => {
+        if (outputs.has(id)) return outputs.get(id);
+        const fixture = fixtures.get(id);
+        if (!fixture) {
+          const message = `no earlier step or fixture has id ${id}`;
+          return fail(file, "from", location, message);
+        }
+        if (reader && fixture.ordinal >= reader.ordinal) {
+          const message = `fixture ${reader.id} can only use the fixtures above it, not ${id}`;
+          return fail(file, "from", location, message);
+        }
+        let value = values.get(id);
+        if (!value) {
+          const named = { ...fixture, id };
+          value = run(named, envFor(named));
+          values.set(id, value);
+        }
+        return value;
+      },
+    };
   };
+  return envFor();
 }
 
 /** Whether `error` is what `context.skip()` throws to stop a test. */
@@ -451,10 +465,10 @@ async function at<T>(
 }
 
 /** Restores the whole env, so writes a step makes are undone too. */
-function applyEnv(env: Record<string, string | null>): () => void {
+function applyEnv(env: ParsedFile["env"]): () => void {
   const snapshot = { ...process.env };
   for (const [key, value] of Object.entries(env)) {
-    if (value === null) delete process.env[key];
+    if (value === undefined) delete process.env[key];
     else process.env[key] = value;
   }
   return () => {

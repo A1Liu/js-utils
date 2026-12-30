@@ -1,0 +1,19 @@
+env:
+  DATABASE_URL: "postgres://u:p@127.0.0.1:1/db"
+tests:
+  - name: reports why it can't connect, in a schema
+    steps:
+      - call: "@a1liu/js-utils/yaml-tests/postgres#connect"
+        args: [{ isolation: schema }]
+        expect: { throws: ECONNREFUSED }
+
+  - name: reports why it can't connect, in a database
+    steps:
+      - call: "@a1liu/js-utils/yaml-tests/postgres#connect"
+        args: [{ isolation: database }]
+        expect: { throws: ECONNREFUSED }
+
+  - name: reports why it can't connect
+    steps:
+      - call: "@a1liu/js-utils/yaml-tests/postgres#connect"
+        expect: { throws: ECONNREFUSED }

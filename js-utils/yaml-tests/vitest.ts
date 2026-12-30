@@ -9,8 +9,8 @@
 // and fails if the call throws or `expect` doesn't match, so a custom check
 // is a step that throws:
 //
-//   concurrent: true             # run the tests at once; then none sets env
-//   env: { TZ: UTC }             # per-test overrides, restored afterwards
+//   concurrent: true
+//   env: { TZ: UTC }
 //   fixtures:                    # steps run once per test, when `!from` first
 //     big: { value: 1000000 }    # uses them; each can use the ones above it.
 //     db:                        # `value` returns its expression, without a

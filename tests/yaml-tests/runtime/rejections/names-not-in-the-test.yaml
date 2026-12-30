@@ -1,0 +1,20 @@
+defaults:
+  tests: { call: ../../cases.ts#id }
+tests:
+  - name: unknown
+    steps: [{ args: [!from s] }]
+  - name: a later step
+    steps: [{ args: [!from s] }, { id: s, args: [1] }]
+  - name: the step itself
+    steps: [{ id: s, args: [!from s] }]
+  - name: an earlier step
+    steps: [{ id: s, args: [1] }, { args: [!from s], expect: { equal: 1 } }]
+  - name: another test's step
+    steps: [{ args: [!from s] }]
+expect:
+  equal:
+    unknown: &failed { status: failed, error: { name: TypeError } }
+    a later step: *failed
+    the step itself: *failed
+    an earlier step: { status: passed }
+    another test's step: *failed

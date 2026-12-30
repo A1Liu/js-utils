@@ -1,0 +1,33 @@
+fixtures:
+  itself: { value: !from itself }
+  below: { value: !from last }
+  defaulted: { call: ../../cases.ts#capture }
+  a: { value: 1 }
+  last: { value: 2 }
+defaults:
+  tests: { call: ../../cases.ts#id }
+  calls: { ../../cases.ts#capture: { params: { last: !from last } } }
+tests:
+  - name: a fixture using itself
+    args: [!from itself]
+  - name: a fixture using one below
+    args: [!from below]
+  - name: a fixture using one below through defaults.calls
+    args: [!from defaulted]
+  - name: an override using the fixture it replaces
+    overrides: { a: { value: !from a } }
+    args: [!from a]
+  - name: an override using one below
+    overrides: { a: { value: !from last } }
+    args: [!from a]
+  - name: an override using a step's output
+    overrides: { a: { value: !from s } }
+    steps: [{ id: s, args: [1] }, { args: [!from a] }]
+expect:
+  equal:
+    a fixture using itself: &failed { status: failed, error: { name: TypeError } }
+    a fixture using one below: *failed
+    a fixture using one below through defaults.calls: *failed
+    an override using the fixture it replaces: *failed
+    an override using one below: *failed
+    an override using a step's output: *failed

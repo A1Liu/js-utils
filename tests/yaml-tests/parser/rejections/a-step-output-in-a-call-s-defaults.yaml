@@ -1,3 +1,0 @@
-defaults: { calls: { ./m.ts: { params: { a: !from s } } } }
-tests: [{ name: a, steps: [{ call: ./m.ts }] }]
-expect: { throws: true }

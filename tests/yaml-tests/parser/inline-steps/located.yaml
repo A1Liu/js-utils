@@ -6,7 +6,7 @@ tests:
     expect: { todo: true, equal: 1 }
   - name: b
     <<: { args: [2] }
-    only: true
+    mode: only
 expect:
   match:
     tests:

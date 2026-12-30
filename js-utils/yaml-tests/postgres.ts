@@ -12,6 +12,7 @@
 //         - call: "@a1liu/js-utils/yaml-tests/postgres#rows"
 //           params: { db: !from db, table: items, rows: [{ id: 1 }] }
 
+import { mapValues, pick, sortBy, uniq } from "es-toolkit";
 import stringify from "fast-json-stable-stringify";
 import pg from "pg";
 import { z } from "zod";
@@ -269,23 +270,18 @@ export const rows: Step<z.input<typeof RowsExpected>> = {
     const db = available(parsed.db, parsed.whenUnavailable, context);
     const sql = parsed.sql ?? `SELECT * FROM ${identifier(table!)}`;
 
-    const columns = [...new Set(parsed.rows.flatMap(Object.keys))];
+    const columns = uniq(parsed.rows.flatMap(Object.keys));
     const actual = rowsOf(await db.client.query(sql, values)).map((row) =>
-      Object.fromEntries(
-        columns.map((column) => [column, normalize(row[column])]),
-      ),
+      mapValues(pick(row, columns), normalize),
     );
-    const wanted = parsed.rows.map((row) =>
-      Object.fromEntries(
-        Object.entries(row).map(([column, value]) => [
-          column,
-          normalize(value),
-        ]),
-      ),
-    );
+    const wanted = parsed.rows.map((row) => mapValues(row, normalize));
 
     if (ordered) context.expect(actual).toEqual(wanted);
-    else context.expect(sorted(actual)).toEqual(sorted(wanted));
+    else {
+      context
+        .expect(sortBy(actual, [stringify]))
+        .toEqual(sortBy(wanted, [stringify]));
+    }
   },
 };
 
@@ -302,11 +298,4 @@ function rowsOf(
 
 function normalize(value: unknown): unknown {
   return value instanceof Date ? value.toISOString() : value;
-}
-
-function sorted<T>(items: Array<T>): Array<T> {
-  return items
-    .map((item) => ({ item, key: stringify(item) }))
-    .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
-    .map(({ item }) => item);
 }

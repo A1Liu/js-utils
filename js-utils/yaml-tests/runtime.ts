@@ -205,10 +205,6 @@ function fail(
   });
 }
 
-/**
- * For `mergeWith`: a list replaces what it's merged onto, and so does a map
- * merged onto a list, as a copy so the source isn't merged into later.
- */
 function replaceArrays(base: unknown, over: unknown): unknown {
   if (Array.isArray(over)) return over;
   if (Array.isArray(base) && isPlainObject(over)) {

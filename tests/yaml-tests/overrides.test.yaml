@@ -1,11 +1,11 @@
 fixtures:
-  user: { name: a }
-  team: { lead: !from user }
-  opened: !call { call: ./mock.ts#open, args: [fixture] }
+  user: { value: { name: a } }
+  team: { value: { lead: !from user } }
+  opened: { call: ./mock.ts#open, args: [fixture] }
 tests:
   - name: overrides a fixture, for the fixtures that use it too
     overrides:
-      user: { name: b }
+      user: { value: { name: b } }
     call: ./math.ts#identity
     args: [!from team]
     expect: { equal: { lead: { name: b } } }
@@ -17,14 +17,14 @@ tests:
 
   - name: uses the fixtures above the one it overrides
     overrides:
-      team: { lead: !from user, size: 2 }
+      team: { value: { lead: !from user, size: 2 } }
     call: ./math.ts#identity
     args: [!from team]
     expect: { equal: { lead: { name: a }, size: 2 } }
 
   - name: calls an override's step when a step first uses it
     overrides:
-      opened: !call { call: ./mock.ts#open, args: [override] }
+      opened: { call: ./mock.ts#open, args: [override] }
     steps:
       - call: ./mock.ts#open.stats
         expect: { match: { calls: 0 } }
@@ -38,9 +38,9 @@ tests:
     call: ./mock.ts#open.calls
     expect: { match: [{ params: [override], disposalComplete: true }] }
 
-  - name: overrides a !call with a value
+  - name: overrides a call with a value
     overrides:
-      opened: { name: plain }
+      opened: { value: { name: plain } }
     steps:
       - call: ./mock.ts#id
         args: [!from opened.name]

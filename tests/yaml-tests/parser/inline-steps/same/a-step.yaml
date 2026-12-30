@@ -1,9 +1,9 @@
 fixtures:
-  big: 1000
+  big: { value: 1000 }
 tests:
   - name: a
     env: { A: a }
-    overrides: { big: 2000 }
+    overrides: { big: { value: 2000 } }
     skip: true
     steps:
       - call: ./m.ts#add
@@ -11,7 +11,7 @@ tests:
         expect: { equal: 2001 }
   - name: a
     env: { A: a }
-    overrides: { big: 2000 }
+    overrides: { big: { value: 2000 } }
     skip: true
     call: ./m.ts#add
     args: [1, !from big]
@@ -23,7 +23,11 @@ expect:
       location: true
       mode: skip
       env: { A: a }
-      overrides: { big: { kind: value, value: 2000, location: true } }
+      overrides:
+        big:
+          value: { kind: value, value: 2000, location: true }
+          uses: []
+          location: true
       steps:
         - call: { module: ./m.ts, export: add, properties: [] }
           params:

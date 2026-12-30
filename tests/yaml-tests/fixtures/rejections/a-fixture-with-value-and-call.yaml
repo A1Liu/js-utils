@@ -1,4 +1,3 @@
-fixtures:
-  f: !call { call: ./f.ts, args: [], params: {} }
+fixtures: { a: { value: 1, call: ./m.ts } }
 tests: [{ name: t, steps: [{ call: ./m.ts }] }]
 expect: { throws: true }

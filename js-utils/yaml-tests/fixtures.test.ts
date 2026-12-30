@@ -8,10 +8,10 @@ const step = "{ call: ./m.ts }";
 describe("fixtures", () => {
   it("orders merged fixtures where the merge is", () => {
     const { fixtures } = parse(`
-base: &base { user: { name: a } }
+base: &base { user: { value: { name: a } } }
 fixtures:
   <<: *base
-  team: { lead: !from user }
+  team: { value: { lead: !from user } }
 tests: [{ name: t, steps: [${step}] }]
 `);
 

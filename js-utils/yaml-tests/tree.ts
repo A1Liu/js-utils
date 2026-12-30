@@ -6,7 +6,6 @@ import {
   isSeq,
   Scalar,
   visit,
-  type CollectionTag,
   type Document,
   type LineCounter,
   type Node,
@@ -77,20 +76,12 @@ export type Read<S extends ZodTypeAny> = S extends ZodUnknown
           ? Map<z.infer<K>, Read<T>>
           : z.infer<S>;
 
-export const CALL = "!call";
 export const FROM = "!from";
 
 /** Keeps `!from id.path` a plain scalar for the expression builder. */
 export const fromTag: ScalarTag = {
   tag: FROM,
   resolve: (path) => path,
-};
-
-/** Keeps `!call` a tagged map for the expression builder. */
-export const callTag: CollectionTag = {
-  tag: CALL,
-  collection: "map",
-  resolve: (map) => map,
 };
 
 export class YamlTestsError extends Error {
@@ -137,12 +128,9 @@ export class TreeReader {
     return { node: target, location };
   }
 
-  /** `unalias`, for structure: `!call` and `!from` only go in expressions. */
+  /** `unalias`, for structure: `!from` only goes in expressions. */
   resolve(node: Node): { node: Node; location: Location } {
     const { node: target, location } = this.unalias(node);
-    if (target.tag === CALL) {
-      return this.fail(location, `${CALL} only works in fixtures`);
-    }
     if (target.tag === FROM) {
       return this.fail(
         location,
@@ -340,7 +328,7 @@ export class TreeReader {
         : [source];
       for (const merged of maps) {
         const { node: from, location } = this.unalias(merged);
-        if (!isMap(from) || from.tag === CALL) {
+        if (!isMap(from)) {
           return this.fail(location, "a merge takes maps");
         }
         for (const [key, value] of this.entriesOf(from)) {

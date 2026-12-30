@@ -1,11 +1,12 @@
 fixtures:
-  deposits: [5, 10]
+  deposits: { value: [5, 10] }
   rows:
-    - { amount: 5 }
-    - { amount: 10 }
-  user: { name: a }
-  count: 2
-  team: { lead: !from user }
+    value:
+      - { amount: 5 }
+      - { amount: 10 }
+  user: { value: { name: a } }
+  count: { value: 2 }
+  team: { value: { lead: !from user } }
 tests:
   - name: passes fixtures to steps
     steps:

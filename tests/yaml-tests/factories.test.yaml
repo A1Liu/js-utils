@@ -1,11 +1,12 @@
 fixtures:
-  db: !call { call: ./mock.ts#open, args: [main] }
-  asyncDb: !call { call: ./mock.ts#openAsync, args: [async] }
-  none: !call { call: ./mock.ts#nothing }
-  pair: !call
+  db: { call: ./mock.ts#open, args: [main] }
+  asyncDb: { call: ./mock.ts#openAsync, args: [async] }
+  none: { call: ./mock.ts#nothing }
+  inner: { call: ./mock.ts#open, args: [inner] }
+  pair:
     call: ./mock.ts#id
-    args: [{ name: pair, inner: !call { call: ./mock.ts#open, args: [inner] } }]
-  merged: !call
+    args: [{ name: pair, inner: !from inner }]
+  merged:
     <<: { call: ./mock.ts#open }
     args: [merged]
 tests:
@@ -60,22 +61,22 @@ tests:
         args: [!from refs.0, !from refs.1.db]
         expect: { equal: true }
 
-  - name: passes a !call written inline to another
+  - name: passes one fixture to another
     call: ./mock.ts#id
     args: [!from pair]
     expect: { match: { name: pair, inner: { name: inner } } }
 
-  - name: applies merge keys inside a !call
+  - name: applies merge keys inside a fixture
     call: ./mock.ts#id
     args: [!from merged]
     expect: { match: { name: merged } }
 
-  - name: passes on a !call that returns null
+  - name: passes on a fixture that returns null
     call: ./mock.ts#id
     args: [!from none]
     expect: { equal: null }
 
-  - name: disposed the inline and merged !calls' outputs
+  - name: disposed the nested and merged fixtures' outputs
     call: ./mock.ts#open.calls
     expect:
       match:

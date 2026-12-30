@@ -1,0 +1,2 @@
+tests: [{ name: a, steps: [{ value: 1, params: {} }] }]
+expect: { throws: true }

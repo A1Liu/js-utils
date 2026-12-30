@@ -1,0 +1,16 @@
+fixtures:
+  user: { value: { name: a } }
+  team: { value: { lead: !from user } }
+tests:
+  - name: a
+    steps: [{ call: ./m.ts, args: [!from team] }]
+expect:
+  - at: fixtures.team
+    equal:
+      value:
+        kind: map
+        entries: { lead: { kind: from, id: user, path: [], location: "3:32" } }
+        location: "3:18"
+      uses: [user]
+      location: "3:9"
+  - { at: modules, equal: [./m.ts] }

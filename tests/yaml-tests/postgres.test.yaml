@@ -1,5 +1,5 @@
 fixtures:
-  db: !call
+  db:
     call: "@a1liu/js-utils/yaml-tests/postgres#connect"
     args:
       - isolation: "schema"
@@ -9,7 +9,7 @@ fixtures:
           CREATE TABLE notes (id serial PRIMARY KEY, body text);
           CREATE TABLE docs (id int PRIMARY KEY, body jsonb);
 
-  dbIsolated: !call
+  dbIsolated:
     call: "@a1liu/js-utils/yaml-tests/postgres#connect"
     args:
       - isolation: "database"

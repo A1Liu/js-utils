@@ -1,0 +1,21 @@
+fixtures:
+  db: { call: ../../cases.ts#open, args: [db] }
+defaults:
+  tests: { call: ../../cases.ts#capture }
+tests:
+  - name: returns its value without the defaults
+    steps:
+      - { id: v, value: { a: [1, 2] }, expect: { equal: { a: [1, 2] } } }
+      - { call: ../../cases.ts#id, args: [!from v.a.1], expect: { equal: 2 } }
+  - name: evaluates references
+    steps:
+      - { id: s, call: ../../cases.ts#add, args: [1, 2] }
+      - { value: [!from s, !from db.name], expect: { equal: [3, db] } }
+  - name: checks its expect
+    value: 1
+    expect: { equal: 2 }
+expect:
+  match:
+    returns its value without the defaults: { status: passed }
+    evaluates references: { status: passed, log: [dispose db] }
+    checks its expect: { status: failed, error: { name: AssertionError } }

@@ -109,13 +109,15 @@ async function testResult(
     ),
   );
 
-  const steps = await safeTry(async function* () {
-    for (const step of spec.steps) {
-      const output = yield* execute(step);
-      if (step.id !== undefined) env.outputs.set(step.id, output);
-    }
-    return ok(undefined);
-  });
+  const steps = await settled(
+    safeTry(async function* () {
+      for (const step of spec.steps) {
+        const output = yield* execute(step);
+        if (step.id !== undefined) env.outputs.set(step.id, output);
+      }
+      return ok(undefined);
+    }),
+  );
   const errors = steps.isErr() ? [steps.error] : [];
   for (const dispose of [...disposals.values()].reverse()) {
     const disposed = await attempt(dispose);
@@ -139,6 +141,13 @@ function attempt<T>(fn: () => T): Outcome<Awaited<T>> {
     async (): Promise<Awaited<T>> => await fn(),
     (error) => error,
   )();
+}
+
+/** `outcome`, with a rejection from a throw that escaped it as an `Err`. */
+function settled<T>(outcome: Outcome<T>): Outcome<T> {
+  return ResultAsync.fromPromise(outcome, (error) => error).andThen(
+    (result) => result,
+  );
 }
 
 /** `fn`'s result, or what it threw: for calls that check, like `expect`. */
@@ -176,9 +185,11 @@ function prepare(
       }
       sources.push({ expr, params });
     }
-    const params = sources.reduce<Record<string, unknown>>(
-      (base, source) => mergeWith(base, source.params, replaceArrays),
-      {},
+    const params = yield* attemptSync(() =>
+      sources.reduce<Record<string, unknown>>(
+        (base, source) => mergeWith(base, source.params, replaceArrays),
+        {},
+      ),
     );
     /** Where `key` is written: in the last source that sets it. */
     const locate = (key: string): Location => {
@@ -263,27 +274,34 @@ function runStep(
   const { expect = { throws: false, location: step.location } } = step;
   const { throws } = expect;
   return safeTry(async function* () {
-    const outcome = await attempt(invoke);
-    if (outcome.isOk()) disposeLater(outcome.value);
-    else if (isSkip(outcome.error) || (throws === false && !expect.todo)) {
+    const outcome = await attempt(async () => {
+      const value = await invoke();
+      disposeLater(value);
+      return value;
+    });
+    if (
+      outcome.isErr() &&
+      (isSkip(outcome.error) || (throws === false && !expect.todo))
+    ) {
       return err(
         located(file, step.id ?? "step", step.location)(outcome.error),
       );
     }
     const output = outcome.isOk() ? outcome.value : outcome.error;
 
-    const checked = (
+    const checked = attemptSync(() =>
       throws !== undefined
         ? checkThrow(outcome, throws, test)
-        : outcome.andThen(
-            (value): Result<void, unknown> =>
-              Result.combine(
-                checks.map(([kind, expected]) =>
-                  compare(kind, value, expected, test),
-                ),
-              ).map(() => undefined),
-          )
-    ).mapErr(located(file, "expect", expect.location));
+        : outcome.andThen((value) =>
+            checks.reduce<Result<void, unknown>>(
+              (passed, [kind, expected]) =>
+                passed.andThen(() => compare(kind, value, expected, test)),
+              ok(undefined),
+            ),
+          ),
+    )
+      .andThen((result) => result)
+      .mapErr(located(file, "expect", expect.location));
     if (!expect.todo) return checked.map(() => output);
     if (checked.isOk()) {
       const holds = new Error("this expectation holds now, so remove todo");
@@ -291,7 +309,9 @@ function runStep(
     }
 
     const { line, column } = expect.todo;
-    const note = `${line}:${column}: ${firstLine(checked.error)}`;
+    const note = yield* attemptSync(
+      () => `${line}:${column}: ${firstLine(checked.error)}`,
+    );
     yield* attempt(() => test.annotate(note, "todo"));
     if (outcome.isOk() === !throws) return ok(output);
     return ok(new NoOutput(outcome.isOk() ? "it didn't throw" : "it threw"));
@@ -498,7 +518,8 @@ function located(
   return (error) => {
     if (error instanceof Error && error.stack) {
       const frame = `    at ${label} (${file}:${location.line}:${location.column})`;
-      error.stack = insertCallerFrame(error.stack, frame, self);
+      const stack = insertCallerFrame(error.stack, frame, self);
+      attemptSync(() => (error.stack = stack));
     }
     return error;
   };

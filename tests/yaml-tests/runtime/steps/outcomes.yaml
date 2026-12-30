@@ -4,9 +4,9 @@ tests:
       - { call: ../../cases.ts#add, args: [1, 2], expect: { equal: 4 } }
       - { call: ../../cases.ts#record, args: [second] }
   - name: passes a step that returns
-    steps: [{ call: ../../cases.ts#add, args: [1, 2], expect: { passes: true } }]
+    steps: [{ call: ../../cases.ts#add, args: [1, 2], expect: { throws: false } }]
   - name: fails a step that throws
-    steps: [{ call: ../../cases.ts#fail, expect: { passes: true } }]
+    steps: [{ call: ../../cases.ts#fail, expect: { throws: false } }]
 expect:
   equal:
     stops at the first failing step:
@@ -24,4 +24,4 @@ expect:
         name: Error
         message: failed
         at:
-          - step 9:13
+          - expect 9:50

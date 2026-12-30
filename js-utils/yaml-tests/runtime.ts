@@ -239,7 +239,7 @@ async function runStep(
   test: TestContext,
   disposeLater: DisposeLater,
 ): Promise<unknown> {
-  const { expect } = step;
+  const { expect = { throws: false, location: step.location } } = step;
   const throws = expect?.throws;
   const outcome = await at(file, step.id ?? "step", step.location, async () => {
     try {
@@ -247,11 +247,13 @@ async function runStep(
       disposeLater(value);
       return { ok: true, value };
     } catch (error) {
-      if (isSkip(error) || (throws === undefined && !expect?.todo)) throw error;
+      if (isSkip(error)) {
+        throw error;
+      }
+
       return { ok: false, value: error };
     }
   });
-  if (!expect) return outcome.value;
 
   const check = () =>
     at(file, "expect", expect.location, async () => {
@@ -312,12 +314,22 @@ function checkThrow(
   expected: ExpectedThrow,
   test: TestContext,
 ): void {
-  if (outcome.ok) {
-    throw new Error(
-      `expected the call to throw, but it returned ${inspect(outcome.value)}`,
-    );
+  if (outcome.ok !== !!expected) {
+    return;
   }
-  if (expected === true) return;
+
+  switch (expected) {
+    case true:
+      throw new Error(
+        `expected the call to throw, but it returned ${inspect(outcome.value)}`,
+      );
+
+    case false: {
+      throw new Error(
+        `expected the call to return, but it threw ${inspect(outcome.value)}`,
+      );
+    }
+  }
 
   const error = outcome.value as { message?: unknown; name?: unknown };
   if (expected.message !== undefined) {

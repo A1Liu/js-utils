@@ -48,13 +48,11 @@ export interface ParsedExpect {
   /** The same items as a list, in any order, each as many times. */
   arrayEqualsUnordered?: Expr;
   throws?: ExpectedThrow;
-  /** The call must return, and nothing else is checked. */
-  passes?: true;
   todo?: Location;
   location: Location;
 }
 
-export type ExpectedThrow = true | { message?: string; name?: string };
+export type ExpectedThrow = true | false | { message?: string; name?: string };
 
 export interface ParsedTest {
   name: string;
@@ -133,13 +131,7 @@ const TEST = TEST_FIELDS.extend({
 const INLINE_TEST = TEST_FIELDS.extend(STEP.omit({ id: true }).shape).strict();
 const STEP_KEYS = Object.keys(STEP.shape);
 const MODES = ["skip", "only"] as const;
-const EXPECTATIONS = [
-  "equal",
-  "match",
-  "arrayEqualsUnordered",
-  "throws",
-  "passes",
-];
+const EXPECTATIONS = ["equal", "match", "arrayEqualsUnordered", "throws"];
 const THROWS = z
   .object({
     message: z.string().min(1).optional(),
@@ -427,25 +419,12 @@ function parseExpect(
   if (keys.length === 0 || keys.some((key) => !EXPECTATIONS.includes(key))) {
     return reader.fail(
       location,
-      "expect takes equal, match, arrayEqualsUnordered, throws and passes",
+      "expect takes equal, match, arrayEqualsUnordered, throws",
     );
   }
   const throws = entries.get("throws");
   if (throws && keys.length > 1) {
     return reader.fail(location, "expect can't check both a throw and a value");
-  }
-  const passes = entries.get("passes");
-  if (passes && keys.length > 1) {
-    return reader.fail(
-      location,
-      "passes can't go with equal, match or arrayEqualsUnordered",
-    );
-  }
-  if (passes && !reader.expectShape(passes, "passes", z.boolean())) {
-    return reader.fail(
-      reader.locate(passes),
-      "passes must be true; use throws for a step that fails",
-    );
   }
   const expr = (key: string) => {
     const value = entries.get(key);
@@ -457,7 +436,6 @@ function parseExpect(
     match: expr("match"),
     arrayEqualsUnordered: expr("arrayEqualsUnordered"),
     throws: throws && parseThrows(ctx, throws),
-    passes: passes && true,
     todo: todo && parseTodo(ctx, todo),
     location,
   };
@@ -488,6 +466,7 @@ function parseThrows(ctx: ParseContext, node: Node): ExpectedThrow {
   const { reader } = ctx;
   const { node: target, location } = reader.resolve(node);
   if (isScalar(target) && target.value === true) return true;
+  if (isScalar(target) && target.value === false) return false;
   if (isScalar(target) && typeof target.value === "string") {
     return { message: target.value };
   }

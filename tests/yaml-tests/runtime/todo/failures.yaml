@@ -11,5 +11,5 @@ tests:
     expect: { todo: true, equal: 1 }
 expect:
   match:
-    a later step fails: { status: failed }
-    a cleanup throws: { status: failed }
+    a later step fails: { status: failed, error: { name: Error } }
+    a cleanup throws: { status: failed, error: { name: Error } }

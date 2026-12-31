@@ -96,12 +96,7 @@ export class IdbZustandStorage implements PersistStorage<unknown> {
     const debouncer = getOrCompute(
       this.debouncers,
       name,
-      () =>
-        new Debouncer(2_500, {
-          leading: true,
-          trailing: true,
-          maxWait: 5_000,
-        }),
+      () => new Debouncer(2_500, { edges: ["leading", "trailing"] }),
     );
     return debouncer;
   }
